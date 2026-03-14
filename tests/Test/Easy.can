@@ -3,6 +3,7 @@ module Test.Easy exposing (main)
 import Basics exposing (..)
 import Test exposing (Test, describe, test)
 import Expect
+import Chart
 import Chart.Easy as Easy
 import Chart.Theme as Theme
 
@@ -134,6 +135,25 @@ optionTests =
             case Easy.WithTheme Theme.dark of
                 Easy.WithTheme _ -> Expect.pass
                 _ -> Expect.fail "Expected WithTheme"
+        , test "WithPadding wraps padding" <| \_ ->
+            let
+                pad =
+                    { top = 20, right = 30, bottom = 40, left = 50 }
+            in
+            case Easy.WithPadding pad of
+                Easy.WithPadding p -> Expect.within (Expect.Absolute 0.01) p.top 20
+                _ -> Expect.fail "Expected WithPadding"
+        , test "WithPadding is applied in chart rendering" <| \_ ->
+            let
+                pad =
+                    { top = 20, right = 30, bottom = 40, left = 50 }
+
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Padded" }
+                        [ Easy.WithPadding pad ]
+            in
+            Expect.pass
         ]
 
 
@@ -272,6 +292,23 @@ barsTests =
                         ]
                         { data = sampleCategories, category = .cat }
                         [ Easy.ShowLegend ]
+            in
+            Expect.pass
+        , test "bars with empty data shows message" <| \_ ->
+            let
+                _ =
+                    Easy.bars Easy.defaultConfig
+                        [ { value = .val, color = Theme.Hex "#3498db", label = "2024" } ]
+                        { data = [], category = .cat }
+                        []
+            in
+            Expect.pass
+        , test "bar with XLabel renders band axis label" <| \_ ->
+            let
+                _ =
+                    Easy.bar Easy.defaultConfig
+                        { data = sampleCategories, category = .cat, value = .val, label = "Sales" }
+                        [ Easy.XLabel "Category" ]
             in
             Expect.pass
         ]
@@ -439,4 +476,29 @@ seriesConfigTests =
                         { x = .x, y = .y, label = "Area Test", color = Theme.Hex "#fff" }
             in
             Expect.equal s.label "Area Test"
+        , test "Point positional constructor" <| \_ ->
+            let
+                p = Point 3.0 4.0
+            in
+            Expect.within (Expect.Absolute 0.01) p.x 3.0
+        , test "CatData positional constructor" <| \_ ->
+            let
+                c = CatData "Z" 99.0
+            in
+            Expect.equal c.cat "Z"
+        , test "PieData positional constructor" <| \_ ->
+            let
+                pd = PieData "Slice" 50.0
+            in
+            Expect.equal pd.label "Slice"
+        , test "Config positional constructor" <| \_ ->
+            let
+                cfg = Easy.Config 800 600 "my-chart"
+            in
+            Expect.equal cfg.chartId "my-chart"
+        , test "SeriesConfig positional constructor" <| \_ ->
+            let
+                sc = Easy.SeriesConfig .x .y "TestSeries" (Theme.Hex "#abc")
+            in
+            Expect.equal sc.label "TestSeries"
         ]

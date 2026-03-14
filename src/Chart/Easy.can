@@ -192,11 +192,17 @@ lines cfg seriesDefs data options =
 
         _ ->
             let
+                extractXValues s =
+                    List.map s.x data
+
+                extractYValues s =
+                    List.map s.y data
+
                 allXValues =
-                    List.concatMap (\s -> List.map s.x data) seriesDefs
+                    List.concatMap extractXValues seriesDefs
 
                 allYValues =
-                    List.concatMap (\s -> List.map s.y data) seriesDefs
+                    List.concatMap extractYValues seriesDefs
 
                 xScale =
                     AutoScale.extractContinuous
@@ -212,8 +218,11 @@ lines cfg seriesDefs data options =
                 seriesElements =
                     List.indexedMap (renderLineSeries data area_ xScale yScale interp theme opts.showDots) seriesDefs
 
+                toLegendItem i s =
+                    { label = s.label, color = s.color }
+
                 legendItems =
-                    List.indexedMap (\i s -> { label = s.label, color = s.color }) seriesDefs
+                    List.indexedMap toLegendItem seriesDefs
 
                 children =
                     buildChildren cfg opts area_ theme
@@ -319,15 +328,24 @@ bars cfg barDefs series options =
                 bandScale =
                     AutoScale.autoBandScale { categories = categories, area = area_ }
 
+                extractBarValues bd =
+                    List.map bd.value series.data
+
+                toFullBarDef bd =
+                    { value = bd.value, color = bd.color, label = bd.label, cornerRadius = 2 }
+
+                toBarLegendItem bd =
+                    { label = bd.label, color = bd.color }
+
                 allValues =
-                    List.concatMap (\bd -> List.map bd.value series.data) barDefs
+                    List.concatMap extractBarValues barDefs
 
                 yScale =
                     AutoScale.extractContinuous
                         (Scale.linearAuto allValues (area_.y + area_.height) area_.y True)
 
                 fullBarDefs =
-                    List.map (\bd -> { value = bd.value, color = bd.color, label = bd.label, cornerRadius = 2 }) barDefs
+                    List.map toFullBarDef barDefs
 
                 barSeries =
                     { data = series.data
@@ -339,7 +357,7 @@ bars cfg barDefs series options =
                     }
 
                 legendItems =
-                    List.map (\bd -> { label = bd.label, color = bd.color }) barDefs
+                    List.map toBarLegendItem barDefs
 
                 children =
                     buildChildren cfg opts area_ theme
@@ -487,8 +505,11 @@ pie cfg series options =
         colorFn idx =
             Theme.colorAt idx theme.colors
 
+        isPositiveValue d =
+            series.value d > 0
+
         pieCfg =
-            { data = List.filter (\d -> series.value d > 0) series.data
+            { data = List.filter isPositiveValue series.data
             , value = series.value
             , label = series.label
             , colorFn = colorFn
@@ -506,10 +527,11 @@ pie cfg series options =
                 t ->
                     Accessibility.chartLabel t
 
+        toPieLegendItem i d =
+            { label = series.label d, color = colorFn i }
+
         legendItems =
-            List.indexedMap
-                (\i d -> { label = series.label d, color = colorFn i })
-                pieCfg.data
+            List.indexedMap toPieLegendItem pieCfg.data
 
         legendEl =
             if opts.showLegend then
@@ -552,19 +574,7 @@ type alias ParsedOptions =
 
 defaultParsedOptions : ParsedOptions
 defaultParsedOptions =
-    { showGrid = False
-    , showLegend = False
-    , showDots = False
-    , smooth = False
-    , xLabel = ""
-    , yLabel = ""
-    , title = ""
-    , includeZero = False
-    , noAxis = False
-    , responsive = False
-    , padding = Theme.defaultPadding
-    , theme = Theme.light
-    }
+    ParsedOptions False False False False "" "" "" False False False Theme.defaultPadding Theme.light
 
 
 parseOptions : List Option -> ParsedOptions
@@ -680,7 +690,7 @@ buildChildren cfg opts area_ theme maybeXScale maybeYScale maybeBandScale series
 
         clippedSeries =
             Svg.g
-                [ SvgAttr.attribute "clip-path" ("url(#chart-clip-" ++ cfg.chartId ++ ")") ]
+                [ SvgAttr.clipPath ("url(#chart-clip-" ++ cfg.chartId ++ ")") ]
                 seriesElements
 
         legendEl =

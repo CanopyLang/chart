@@ -219,7 +219,11 @@ renderStackedAreasHelper remaining area xScale yScale cumulativeYValues acc =
                                 )
                                 series.data
 
-                        prevCum ->
+                        _ ->
+                            let
+                                prevTotals =
+                                    sumStacks cumulativeYValues
+                            in
                             List.map2
                                 (\datum cumY ->
                                     let
@@ -232,7 +236,7 @@ renderStackedAreasHelper remaining area xScale yScale cumulativeYValues acc =
                                     ( svgX, svgY )
                                 )
                                 series.data
-                                prevCum
+                                prevTotals
 
                 fillPathD =
                     Path.areaPath series.interpolation topPoints bottomPoints

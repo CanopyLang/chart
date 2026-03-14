@@ -55,7 +55,7 @@ renderDataTable caption headers rows =
             [ Html.caption [] [ Html.text caption ]
             , Html.thead []
                 [ Html.tr []
-                    (List.map (\h -> Html.th [] [ Html.text h ]) headers)
+                    (List.map renderHeaderCell headers)
                 ]
             , Html.tbody []
                 (List.map renderRow rows)
@@ -63,10 +63,20 @@ renderDataTable caption headers rows =
         ]
 
 
+renderHeaderCell : String -> Html msg
+renderHeaderCell h =
+    Html.th [] [ Html.text h ]
+
+
 renderRow : List String -> Html msg
 renderRow cells =
     Html.tr []
-        (List.map (\c -> Html.td [] [ Html.text c ]) cells)
+        (List.map renderDataCell cells)
+
+
+renderDataCell : String -> Html msg
+renderDataCell c =
+    Html.td [] [ Html.text c ]
 
 
 {-| Screen-reader-only CSS class attributes for hiding elements visually. -}

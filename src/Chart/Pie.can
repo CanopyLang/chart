@@ -94,8 +94,11 @@ since they produce nonsensical arc segments.
 computeSlices : Config data -> List (Slice data)
 computeSlices cfg =
     let
+        isPositive d =
+            cfg.value d > 0
+
         positiveData =
-            List.filter (\d -> cfg.value d > 0) cfg.data
+            List.filter isPositive cfg.data
 
         addValue d acc =
             acc + cfg.value d
@@ -103,16 +106,22 @@ computeSlices cfg =
         total =
             List.foldl addValue 0 positiveData
 
+        effectiveData =
+            if List.isEmpty positiveData then
+                cfg.data
+            else
+                positiveData
+
         safeTotal =
             if total <= 0 then 1 else total
 
         totalPad =
-            cfg.padAngle * toFloat (List.length positiveData)
+            cfg.padAngle * toFloat (List.length effectiveData)
 
         availableAngle =
             2 * pi - totalPad
     in
-    buildSlices cfg positiveData safeTotal availableAngle cfg.startAngle 0 []
+    buildSlices cfg effectiveData safeTotal availableAngle cfg.startAngle 0 []
 
 
 buildSlices : Config data -> List data -> Float -> Float -> Float -> Int -> List (Slice data) -> List (Slice data)
