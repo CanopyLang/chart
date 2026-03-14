@@ -1,0 +1,635 @@
+module Test.Bar exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Bar as Bar
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Bar"
+        [ orientationTests
+        , stackingTests
+        , simpleBarSeriesTests
+        , barSeriesTests
+        , renderBarsTests
+        , constructorTests
+        , percentStackingTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "BarDef constructor" <| \_ ->
+            let
+                def =
+                    Bar.BarDef
+                        .sales
+                        (Theme.Hex "#000")
+                        "TestBar"
+                        3.0
+            in
+            Expect.equal def.label "TestBar"
+        , test "Bar.Series constructor" <| \_ ->
+            let
+                s =
+                    Bar.Series
+                        sampleData
+                        .name
+                        [ Bar.BarDef .sales (Theme.Hex "#000") "V" 2.0 ]
+                        Bar.Vertical
+                        Bar.Grouped
+                        0.1
+            in
+            Expect.within (Expect.Absolute 0.01) s.spacing 0.1
+        ]
+
+
+type alias CategoryData =
+    { name : String
+    , sales : Float
+    , profit : Float
+    }
+
+
+sampleData : List CategoryData
+sampleData =
+    [ { name = "Q1", sales = 100, profit = 30 }
+    , { name = "Q2", sales = 150, profit = 45 }
+    , { name = "Q3", sales = 120, profit = 25 }
+    , { name = "Q4", sales = 200, profit = 70 }
+    ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+testBandScale : Scale.BandScale
+testBandScale =
+    { domain = [ "Q1", "Q2", "Q3", "Q4" ]
+    , rangeMin = 50
+    , rangeMax = 550
+    , paddingInner = 0.1
+    , paddingOuter = 0.05
+    }
+
+
+testValueScale : Scale.ContinuousScale
+testValueScale =
+    { domainMin = 0, domainMax = 200, rangeMin = 20, rangeMax = 380 }
+
+
+orientationTests : Test
+orientationTests =
+    describe "Orientation"
+        [ test "Vertical is a valid orientation" <| \_ ->
+            case Bar.Vertical of
+                Bar.Vertical ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Vertical"
+        , test "Horizontal is a valid orientation" <| \_ ->
+            case Bar.Horizontal of
+                Bar.Horizontal ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Horizontal"
+        ]
+
+
+stackingTests : Test
+stackingTests =
+    describe "Stacking"
+        [ test "Grouped is a valid stacking mode" <| \_ ->
+            case Bar.Grouped of
+                Bar.Grouped ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Grouped"
+        , test "Stacked is a valid stacking mode" <| \_ ->
+            case Bar.Stacked of
+                Bar.Stacked ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Stacked"
+        , test "Percent is a valid stacking mode" <| \_ ->
+            case Bar.Percent of
+                Bar.Percent ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Percent"
+        ]
+
+
+simpleBarSeriesTests : Test
+simpleBarSeriesTests =
+    describe "simpleBarSeries"
+        [ test "CategoryData constructor works" <| \_ ->
+            let
+                d = CategoryData "Test" 100.0 50.0
+            in
+            Expect.equal d.name "Test"
+        , test "uses provided data" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 4
+        , test "default orientation is Vertical" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            case s.orientation of
+                Bar.Vertical ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Vertical"
+        , test "default stacking is Grouped" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            case s.stacking of
+                Bar.Grouped ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Grouped"
+        , test "default spacing is 0.1" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.spacing 0.1
+        , test "creates one bar definition" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            List.length s.bars
+                |> Expect.equal 1
+        , test "bar definition uses default color" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            case s.bars of
+                barDef :: _ ->
+                    Theme.toCssString barDef.color
+                        |> Expect.equal "#3498db"
+
+                [] ->
+                    Expect.fail "Expected at least one bar definition"
+        , test "bar definition has label Value" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            case s.bars of
+                barDef :: _ ->
+                    Expect.equal barDef.label "Value"
+
+                [] ->
+                    Expect.fail "Expected at least one bar definition"
+        , test "bar definition has cornerRadius 2" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            case s.bars of
+                barDef :: _ ->
+                    Expect.within (Expect.Absolute 0.01) barDef.cornerRadius 2
+
+                [] ->
+                    Expect.fail "Expected at least one bar definition"
+        , test "category accessor works" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            s.category { name = "Q1", sales = 100, profit = 30 }
+                |> Expect.equal "Q1"
+        , test "empty data produces empty series" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = []
+                        , category = .name
+                        , value = .sales
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 0
+        ]
+
+
+barSeriesTests : Test
+barSeriesTests =
+    describe "barSeries"
+        [ test "preserves multiple bar definitions" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 2 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 2 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Grouped
+                        , spacing = 0.2
+                        }
+            in
+            List.length s.bars
+                |> Expect.equal 2
+        , test "preserves Horizontal orientation" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars = []
+                        , orientation = Bar.Horizontal
+                        , stacking = Bar.Grouped
+                        , spacing = 0.1
+                        }
+            in
+            case s.orientation of
+                Bar.Horizontal ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Horizontal"
+        , test "preserves Stacked mode" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars = []
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Stacked
+                        , spacing = 0.1
+                        }
+            in
+            case s.stacking of
+                Bar.Stacked ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Stacked"
+        , test "preserves custom spacing" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars = []
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Grouped
+                        , spacing = 0.5
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.spacing 0.5
+        ]
+
+
+renderBarsTests : Test
+renderBarsTests =
+    describe "renderBars"
+        [ test "does not crash with sample data" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData
+                        , category = .name
+                        , value = .sales
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "does not crash with empty data" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = []
+                        , category = .name
+                        , value = .sales
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "does not crash with single category" <| \_ ->
+            let
+                singleBand =
+                    { domain = [ "Only" ]
+                    , rangeMin = 50
+                    , rangeMax = 550
+                    , paddingInner = 0.1
+                    , paddingOuter = 0.05
+                    }
+
+                s =
+                    Bar.simpleBarSeries
+                        { data = [ { name = "Only", sales = 100, profit = 0 } ]
+                        , category = .name
+                        , value = .sales
+                        }
+
+                _ =
+                    Bar.renderBars s testArea singleBand testValueScale
+            in
+            Expect.pass
+        , test "does not crash with stacked bars" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 0 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Stacked
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "does not crash with grouped bars and multiple definitions" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 2 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 2 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Grouped
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "does not crash with zero values" <| \_ ->
+            let
+                zeroData =
+                    [ { name = "A", sales = 0, profit = 0 }
+                    , { name = "B", sales = 0, profit = 0 }
+                    ]
+
+                s =
+                    Bar.simpleBarSeries
+                        { data = zeroData
+                        , category = .name
+                        , value = .sales
+                        }
+
+                zeroBand =
+                    { domain = [ "A", "B" ]
+                    , rangeMin = 50
+                    , rangeMax = 550
+                    , paddingInner = 0.1
+                    , paddingOuter = 0.05
+                    }
+
+                _ =
+                    Bar.renderBars s testArea zeroBand testValueScale
+            in
+            Expect.pass
+        , test "does not crash with no bar definitions" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars = []
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Grouped
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "does not crash with negative values in grouped bars" <| \_ ->
+            let
+                negData =
+                    [ { name = "A", sales = -50, profit = 20 }
+                    , { name = "B", sales = 100, profit = -30 }
+                    ]
+
+                negBand =
+                    { domain = [ "A", "B" ]
+                    , rangeMin = 50
+                    , rangeMax = 550
+                    , paddingInner = 0.1
+                    , paddingOuter = 0.05
+                    }
+
+                negValueScale =
+                    { domainMin = -50, domainMax = 100, rangeMin = 20, rangeMax = 380 }
+
+                s =
+                    Bar.barSeries
+                        { data = negData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 2 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 2 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Grouped
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea negBand negValueScale
+            in
+            Expect.pass
+        , test "does not crash with stacked bars and three definitions" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 0 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 0 }
+                            , { value = (\d -> d.sales - d.profit), color = Theme.Hex "#2ecc71", label = "Cost", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Stacked
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        ]
+
+
+percentStackingTests : Test
+percentStackingTests =
+    describe "Percent stacking"
+        [ test "does not crash with percent stacking" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 0 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Percent
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "percent stacking with zero values does not crash" <| \_ ->
+            let
+                zeroData =
+                    [ { name = "A", sales = 0, profit = 0 }
+                    ]
+
+                zeroBand =
+                    { domain = [ "A" ]
+                    , rangeMin = 50
+                    , rangeMax = 550
+                    , paddingInner = 0.1
+                    , paddingOuter = 0.05
+                    }
+
+                s =
+                    Bar.barSeries
+                        { data = zeroData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 0 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Percent
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea zeroBand testValueScale
+            in
+            Expect.pass
+        , test "percent stacking with single bar definition" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Percent
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        , test "percent stacking with three bar definitions" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .name
+                        , bars =
+                            [ { value = .sales, color = Theme.Hex "#3498db", label = "Sales", cornerRadius = 0 }
+                            , { value = .profit, color = Theme.Hex "#e74c3c", label = "Profit", cornerRadius = 0 }
+                            , { value = (\d -> d.sales - d.profit), color = Theme.Hex "#2ecc71", label = "Cost", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Percent
+                        , spacing = 0.1
+                        }
+
+                _ =
+                    Bar.renderBars s testArea testBandScale testValueScale
+            in
+            Expect.pass
+        ]

@@ -1,0 +1,196 @@
+module Chart.Legend exposing
+    ( LegendPosition(..)
+    , LegendDirection(..)
+    , LegendConfig
+    , LegendItem
+    , defaultConfig
+    , renderLegend
+    )
+
+{-| Chart legend rendering and positioning.
+
+Legends display a list of labeled color swatches identifying each
+data series in the chart.
+
+@docs LegendPosition, LegendDirection, LegendConfig, LegendItem
+@docs defaultConfig, renderLegend
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Format as Format
+
+
+{-| Where to position the legend relative to the chart. -}
+type LegendPosition
+    = TopLeft
+    | TopCenter
+    | TopRight
+    | BottomLeft
+    | BottomCenter
+    | BottomRight
+
+
+{-| Layout direction for legend items. -}
+type LegendDirection
+    = LegendHorizontal
+    | LegendVertical
+
+
+{-| Configuration for a chart legend. -}
+type alias LegendConfig =
+    { position : LegendPosition
+    , direction : LegendDirection
+    , fontSize : Float
+    , swatchSize : Float
+    , spacing : Float
+    }
+
+
+{-| A single item in the legend. -}
+type alias LegendItem =
+    { label : String
+    , color : Theme.Color
+    }
+
+
+{-| Default legend configuration. -}
+defaultConfig : LegendConfig
+defaultConfig =
+    { position = TopRight
+    , direction = LegendHorizontal
+    , fontSize = 11
+    , swatchSize = 12
+    , spacing = 20
+    }
+
+
+{-| Render a legend from a list of items at the given position within the plot area. -}
+renderLegend : LegendConfig -> Coord.PlotArea -> List LegendItem -> Svg msg
+renderLegend cfg area items =
+    let
+        basePos =
+            legendBasePosition cfg area
+
+        baseX =
+            Tuple.first basePos
+
+        baseY =
+            Tuple.second basePos
+
+        elements =
+            case cfg.direction of
+                LegendHorizontal ->
+                    renderHorizontalItems cfg items baseX baseY 0 []
+
+                LegendVertical ->
+                    renderVerticalItems cfg items baseX baseY 0 []
+    in
+    Svg.g [] elements
+
+
+legendBasePosition : LegendConfig -> Coord.PlotArea -> ( Float, Float )
+legendBasePosition cfg area =
+    case cfg.position of
+        TopLeft ->
+            ( area.x + 5, area.y + 5 )
+
+        TopCenter ->
+            ( area.x + area.width / 2, area.y + 5 )
+
+        TopRight ->
+            ( area.x + area.width - 5, area.y + 5 )
+
+        BottomLeft ->
+            ( area.x + 5, area.y + area.height - 20 )
+
+        BottomCenter ->
+            ( area.x + area.width / 2, area.y + area.height - 20 )
+
+        BottomRight ->
+            ( area.x + area.width - 5, area.y + area.height - 20 )
+
+
+renderHorizontalItems : LegendConfig -> List LegendItem -> Float -> Float -> Float -> List (Svg msg) -> List (Svg msg)
+renderHorizontalItems cfg items x y offset acc =
+    case items of
+        [] ->
+            List.reverse acc
+
+        item :: rest ->
+            let
+                itemX =
+                    x + offset
+
+                swatch =
+                    Svg.rect
+                        [ SvgAttr.x (String.fromFloat itemX)
+                        , SvgAttr.y (String.fromFloat y)
+                        , SvgAttr.width (String.fromFloat cfg.swatchSize)
+                        , SvgAttr.height (String.fromFloat cfg.swatchSize)
+                        , SvgAttr.fill (Theme.toCssString item.color)
+                        , SvgAttr.rx "2"
+                        , SvgAttr.ry "2"
+                        ]
+                        []
+
+                label =
+                    Svg.text_
+                        [ SvgAttr.x (String.fromFloat (itemX + cfg.swatchSize + 4))
+                        , SvgAttr.y (String.fromFloat (y + cfg.swatchSize - 2))
+                        , SvgAttr.fontSize (String.fromFloat cfg.fontSize)
+                        , SvgAttr.fill "#333333"
+                        ]
+                        [ Svg.text item.label ]
+
+                itemWidth =
+                    cfg.swatchSize + 4 + Format.estimateTextWidth cfg.fontSize item.label + cfg.spacing
+
+                group =
+                    Svg.g [] [ swatch, label ]
+            in
+            renderHorizontalItems cfg rest x y (offset + itemWidth) (group :: acc)
+
+
+renderVerticalItems : LegendConfig -> List LegendItem -> Float -> Float -> Float -> List (Svg msg) -> List (Svg msg)
+renderVerticalItems cfg items x y offset acc =
+    case items of
+        [] ->
+            List.reverse acc
+
+        item :: rest ->
+            let
+                itemY =
+                    y + offset
+
+                swatch =
+                    Svg.rect
+                        [ SvgAttr.x (String.fromFloat x)
+                        , SvgAttr.y (String.fromFloat itemY)
+                        , SvgAttr.width (String.fromFloat cfg.swatchSize)
+                        , SvgAttr.height (String.fromFloat cfg.swatchSize)
+                        , SvgAttr.fill (Theme.toCssString item.color)
+                        , SvgAttr.rx "2"
+                        , SvgAttr.ry "2"
+                        ]
+                        []
+
+                label =
+                    Svg.text_
+                        [ SvgAttr.x (String.fromFloat (x + cfg.swatchSize + 4))
+                        , SvgAttr.y (String.fromFloat (itemY + cfg.swatchSize - 2))
+                        , SvgAttr.fontSize (String.fromFloat cfg.fontSize)
+                        , SvgAttr.fill "#333333"
+                        ]
+                        [ Svg.text item.label ]
+
+                group =
+                    Svg.g [] [ swatch, label ]
+            in
+            renderVerticalItems cfg rest x y (offset + cfg.swatchSize + cfg.spacing) (group :: acc)

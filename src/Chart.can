@@ -1,0 +1,152 @@
+module Chart exposing
+    ( Dimension(..)
+    , Padding
+    , ChartConfig
+    , defaultConfig
+    , chart
+    , simpleChart
+    , responsiveChart
+    )
+
+{-| Main chart container and composition API.
+
+Charts are built by combining configurations with series and axis renderers.
+The chart function creates the SVG container with proper viewBox, background,
+and coordinate system.
+
+@docs Dimension, Padding, ChartConfig
+@docs defaultConfig, chart, simpleChart, responsiveChart
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Html exposing (Html)
+import Html.Attributes as HtmlAttr
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+
+
+{-| Dimension value: fixed pixels or percentage of container. -}
+type Dimension
+    = Px Float
+    | Percent Float
+
+
+{-| Padding around the plot area inside the chart container. -}
+type alias Padding =
+    { top : Float
+    , right : Float
+    , bottom : Float
+    , left : Float
+    }
+
+
+{-| Configuration for the chart container.
+    The chartId field generates unique SVG clip path IDs, preventing collisions
+    when multiple charts appear on the same page.
+-}
+type alias ChartConfig =
+    { width : Float
+    , height : Float
+    , padding : Padding
+    , theme : Theme.Theme
+    , responsive : Bool
+    , chartId : String
+    }
+
+
+{-| Default chart configuration with a 600x400 canvas and light theme. -}
+defaultConfig : ChartConfig
+defaultConfig =
+    { width = 600
+    , height = 400
+    , padding = Theme.defaultPadding
+    , theme = Theme.light
+    , responsive = False
+    , chartId = "chart-1"
+    }
+
+
+{-| Create an SVG chart container with the given config and child SVG elements.
+
+The chart renders a background rectangle, then positions children within
+the plot area defined by padding.
+-}
+chart : ChartConfig -> List (Svg msg) -> Html msg
+chart cfg children =
+    let
+        area =
+            Coord.fromConfig
+                { chartWidth = cfg.width
+                , chartHeight = cfg.height
+                , padding = cfg.padding
+                }
+
+        viewBoxStr =
+            "0 0 " ++ String.fromFloat cfg.width ++ " " ++ String.fromFloat cfg.height
+
+        bgRect =
+            Svg.rect
+                [ SvgAttr.x "0"
+                , SvgAttr.y "0"
+                , SvgAttr.width (String.fromFloat cfg.width)
+                , SvgAttr.height (String.fromFloat cfg.height)
+                , SvgAttr.fill (Theme.toCssString cfg.theme.background)
+                ]
+                []
+
+        clipId =
+            "chart-clip-" ++ cfg.chartId
+
+        plotClip =
+            Svg.defs []
+                [ Svg.node "clipPath"
+                    [ SvgAttr.id clipId ]
+                    [ Svg.rect
+                        [ SvgAttr.x (String.fromFloat area.x)
+                        , SvgAttr.y (String.fromFloat area.y)
+                        , SvgAttr.width (String.fromFloat area.width)
+                        , SvgAttr.height (String.fromFloat area.height)
+                        ]
+                        []
+                    ]
+                ]
+
+        svgAttrs =
+            if cfg.responsive then
+                [ SvgAttr.viewBox viewBoxStr
+                , SvgAttr.width "100%"
+                , SvgAttr.height "100%"
+                ]
+            else
+                [ SvgAttr.viewBox viewBoxStr
+                , SvgAttr.width (String.fromFloat cfg.width)
+                , SvgAttr.height (String.fromFloat cfg.height)
+                ]
+    in
+    Svg.svg svgAttrs (bgRect :: plotClip :: children)
+
+
+{-| Create a simple chart with just width, height, and child elements.
+    Uses default theme and padding.
+-}
+simpleChart : Float -> Float -> List (Svg msg) -> Html msg
+simpleChart w h children =
+    chart
+        { defaultConfig | width = w, height = h, chartId = "simple-chart" }
+        children
+
+
+{-| Create a responsive chart that fills its container width while maintaining aspect ratio. -}
+responsiveChart : Float -> Float -> List (Svg msg) -> Html msg
+responsiveChart w h children =
+    Html.div
+        [ HtmlAttr.style "width" "100%"
+        , HtmlAttr.style "max-width" (String.fromFloat w ++ "px")
+        ]
+        [ chart { defaultConfig | width = w, height = h, responsive = True, chartId = "responsive-chart" } children
+        ]

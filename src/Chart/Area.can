@@ -1,0 +1,289 @@
+module Chart.Area exposing
+    ( Series
+    , areaSeries
+    , simpleAreaSeries
+    , renderArea
+    , renderStackedAreas
+    )
+
+{-| Area chart series for rendering filled regions under (or between) lines.
+
+An area chart is essentially a line chart with the region between the line
+and a baseline filled with a semi-transparent color.
+
+@docs Series, areaSeries, simpleAreaSeries, renderArea, renderStackedAreas
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Path as Path
+
+
+{-| Configuration for an area series. -}
+type alias Series data =
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    , color : Theme.Color
+    , opacity : Float
+    , label : String
+    , interpolation : Path.Interpolation
+    , showLine : Bool
+    , lineWidth : Float
+    }
+
+
+{-| Create a fully configured area series. -}
+areaSeries :
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    , color : Theme.Color
+    , opacity : Float
+    , label : String
+    , interpolation : Path.Interpolation
+    , showLine : Bool
+    , lineWidth : Float
+    }
+    -> Series data
+areaSeries config =
+    config
+
+
+{-| Create a simple area series with default styling. -}
+simpleAreaSeries :
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    }
+    -> Series data
+simpleAreaSeries config =
+    { data = config.data
+    , x = config.x
+    , y = config.y
+    , color = Theme.Hex "#3498db"
+    , opacity = 0.3
+    , label = "Series"
+    , interpolation = Path.Linear
+    , showLine = True
+    , lineWidth = 2
+    }
+
+
+{-| Render an area series into SVG within the given plot area and scales.
+
+Draws a filled region from the data line down to the domain minimum (baseline).
+Optionally draws a stroke line on top.
+-}
+renderArea : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> Svg msg
+renderArea series area xScale yScale =
+    let
+        topPoints =
+            List.map (dataToPoint series area xScale yScale) series.data
+
+        bottomPoints =
+            List.map (dataToBottomPoint series area xScale yScale) series.data
+
+        fillPathD =
+            Path.areaPath series.interpolation topPoints bottomPoints
+
+        fillElement =
+            Svg.path
+                [ SvgAttr.d fillPathD
+                , SvgAttr.fill (Theme.toCssString series.color)
+                , SvgAttr.opacity (String.fromFloat series.opacity)
+                , SvgAttr.stroke "none"
+                ]
+                []
+
+        lineElement =
+            if series.showLine then
+                let
+                    linePathD =
+                        Path.pointsToPath series.interpolation topPoints
+                in
+                Svg.path
+                    [ SvgAttr.d linePathD
+                    , SvgAttr.stroke (Theme.toCssString series.color)
+                    , SvgAttr.strokeWidth (String.fromFloat series.lineWidth)
+                    , SvgAttr.fill "none"
+                    , SvgAttr.strokeLinejoin "round"
+                    ]
+                    []
+            else
+                Svg.g [] []
+    in
+    Svg.g [] [ fillElement, lineElement ]
+
+
+dataToPoint : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> data -> ( Float, Float )
+dataToPoint series area xScale yScale datum =
+    let
+        xVal =
+            series.x datum
+
+        yVal =
+            series.y datum
+
+        svgX =
+            Coord.dataToSvgX area xScale.domainMin xScale.domainMax xVal
+
+        svgY =
+            Coord.dataToSvgY area yScale.domainMin yScale.domainMax yVal
+    in
+    ( svgX, svgY )
+
+
+dataToBottomPoint : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> data -> ( Float, Float )
+dataToBottomPoint series area xScale yScale datum =
+    let
+        xVal =
+            series.x datum
+
+        svgX =
+            Coord.dataToSvgX area xScale.domainMin xScale.domainMax xVal
+
+        svgY =
+            Coord.dataToSvgY area yScale.domainMin yScale.domainMax yScale.domainMin
+    in
+    ( svgX, svgY )
+
+
+{-| Render multiple area series stacked on top of each other.
+
+Each area's baseline is the cumulative sum of all series below it.
+Series are rendered bottom-to-top so the first series in the list is at the bottom.
+-}
+renderStackedAreas : List (Series data) -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> Svg msg
+renderStackedAreas allSeries area xScale yScale =
+    let
+        elements =
+            renderStackedAreasHelper allSeries area xScale yScale [] []
+    in
+    Svg.g [] elements
+
+
+renderStackedAreasHelper :
+    List (Series data)
+    -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale
+    -> List (List Float) -> List (Svg msg)
+    -> List (Svg msg)
+renderStackedAreasHelper remaining area xScale yScale cumulativeYValues acc =
+    case remaining of
+        [] ->
+            List.reverse acc
+
+        series :: rest ->
+            let
+                currentYValues =
+                    List.map series.y series.data
+
+                newCumulativeYValues =
+                    addCumulativeValues cumulativeYValues currentYValues
+
+                topPoints =
+                    List.map2
+                        (\datum cumY ->
+                            let
+                                svgX =
+                                    Coord.dataToSvgX area xScale.domainMin xScale.domainMax (series.x datum)
+
+                                svgY =
+                                    Coord.dataToSvgY area yScale.domainMin yScale.domainMax cumY
+                            in
+                            ( svgX, svgY )
+                        )
+                        series.data
+                        newCumulativeYValues
+
+                bottomPoints =
+                    case cumulativeYValues of
+                        [] ->
+                            List.map
+                                (\datum ->
+                                    let
+                                        svgX =
+                                            Coord.dataToSvgX area xScale.domainMin xScale.domainMax (series.x datum)
+
+                                        svgY =
+                                            Coord.dataToSvgY area yScale.domainMin yScale.domainMax yScale.domainMin
+                                    in
+                                    ( svgX, svgY )
+                                )
+                                series.data
+
+                        prevCum ->
+                            List.map2
+                                (\datum cumY ->
+                                    let
+                                        svgX =
+                                            Coord.dataToSvgX area xScale.domainMin xScale.domainMax (series.x datum)
+
+                                        svgY =
+                                            Coord.dataToSvgY area yScale.domainMin yScale.domainMax cumY
+                                    in
+                                    ( svgX, svgY )
+                                )
+                                series.data
+                                prevCum
+
+                fillPathD =
+                    Path.areaPath series.interpolation topPoints bottomPoints
+
+                fillElement =
+                    Svg.path
+                        [ SvgAttr.d fillPathD
+                        , SvgAttr.fill (Theme.toCssString series.color)
+                        , SvgAttr.opacity (String.fromFloat series.opacity)
+                        , SvgAttr.stroke "none"
+                        ]
+                        []
+
+                lineElement =
+                    if series.showLine then
+                        Svg.path
+                            [ SvgAttr.d (Path.pointsToPath series.interpolation topPoints)
+                            , SvgAttr.stroke (Theme.toCssString series.color)
+                            , SvgAttr.strokeWidth (String.fromFloat series.lineWidth)
+                            , SvgAttr.fill "none"
+                            , SvgAttr.strokeLinejoin "round"
+                            ]
+                            []
+                    else
+                        Svg.g [] []
+
+                element =
+                    Svg.g [] [ fillElement, lineElement ]
+            in
+            renderStackedAreasHelper rest area xScale yScale newCumulativeYValues (element :: acc)
+
+
+addCumulativeValues : List (List Float) -> List Float -> List Float
+addCumulativeValues previousStacks currentValues =
+    case previousStacks of
+        [] ->
+            currentValues
+
+        _ ->
+            let
+                prevTotals =
+                    sumStacks previousStacks
+            in
+            List.map2 (\prev curr -> prev + curr) prevTotals currentValues
+
+
+sumStacks : List (List Float) -> List Float
+sumStacks stacks =
+    case stacks of
+        [] ->
+            []
+
+        first :: rest ->
+            List.foldl (List.map2 (\a b -> a + b)) first rest

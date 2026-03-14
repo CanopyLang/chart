@@ -1,0 +1,125 @@
+module Test.Accessibility exposing (main)
+
+import Basics exposing (..)
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Accessibility as Accessibility
+
+
+main : Test
+main =
+    describe "Chart.Accessibility"
+        [ chartLabelTests
+        , chartDescriptionTests
+        , renderDataTableTests
+        , srOnlyTests
+        ]
+
+
+chartLabelTests : Test
+chartLabelTests =
+    describe "chartLabel"
+        [ test "does not crash with a label" <| \_ ->
+            let
+                _ = Accessibility.chartLabel "Monthly Revenue"
+            in
+            Expect.pass
+        , test "does not crash with empty string" <| \_ ->
+            let
+                _ = Accessibility.chartLabel ""
+            in
+            Expect.pass
+        , test "does not crash with long label" <| \_ ->
+            let
+                _ = Accessibility.chartLabel "This is a very long chart label for accessibility purposes describing monthly revenue trends over the last five years"
+            in
+            Expect.pass
+        ]
+
+
+chartDescriptionTests : Test
+chartDescriptionTests =
+    describe "chartDescription"
+        [ test "does not crash with a description" <| \_ ->
+            let
+                _ = Accessibility.chartDescription "A line chart showing monthly revenue from January to December."
+            in
+            Expect.pass
+        , test "does not crash with empty string" <| \_ ->
+            let
+                _ = Accessibility.chartDescription ""
+            in
+            Expect.pass
+        ]
+
+
+renderDataTableTests : Test
+renderDataTableTests =
+    describe "renderDataTable"
+        [ test "renders with headers and rows" <| \_ ->
+            let
+                _ =
+                    Accessibility.renderDataTable
+                        "Revenue Data"
+                        [ "Month", "Revenue" ]
+                        [ [ "Jan", "$1000" ]
+                        , [ "Feb", "$1200" ]
+                        , [ "Mar", "$900" ]
+                        ]
+            in
+            Expect.pass
+        , test "renders with empty rows" <| \_ ->
+            let
+                _ =
+                    Accessibility.renderDataTable "Empty Data" [ "A", "B" ] []
+            in
+            Expect.pass
+        , test "renders with empty headers" <| \_ ->
+            let
+                _ =
+                    Accessibility.renderDataTable "No Headers" [] [ [ "a", "b" ] ]
+            in
+            Expect.pass
+        , test "renders with single cell" <| \_ ->
+            let
+                _ =
+                    Accessibility.renderDataTable "Single" [ "Value" ] [ [ "42" ] ]
+            in
+            Expect.pass
+        , test "renders with many columns" <| \_ ->
+            let
+                _ =
+                    Accessibility.renderDataTable
+                        "Wide Table"
+                        [ "A", "B", "C", "D", "E" ]
+                        [ [ "1", "2", "3", "4", "5" ]
+                        , [ "6", "7", "8", "9", "10" ]
+                        ]
+            in
+            Expect.pass
+        , test "renders with empty caption" <| \_ ->
+            let
+                _ =
+                    Accessibility.renderDataTable "" [ "X" ] [ [ "1" ] ]
+            in
+            Expect.pass
+        ]
+
+
+srOnlyTests : Test
+srOnlyTests =
+    describe "srOnly"
+        [ test "returns a non-empty list of attributes" <| \_ ->
+            case Accessibility.srOnly of
+                [] ->
+                    Expect.fail "Expected non-empty attribute list"
+
+                _ ->
+                    Expect.pass
+        , test "has at least 3 attributes" <| \_ ->
+            let
+                len =
+                    List.length Accessibility.srOnly
+            in
+            Expect.atLeast 3 len
+        ]

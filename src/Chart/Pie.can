@@ -1,0 +1,211 @@
+module Chart.Pie exposing
+    ( Config
+    , Slice
+    , pieConfig
+    , simplePieConfig
+    , computeSlices
+    , renderPie
+    , defaultColorFn
+    )
+
+{-| Pie and donut chart rendering.
+
+Pie charts are standalone (not part of a cartesian coordinate system).
+Set innerRadius > 0 to create a donut chart.
+
+@docs Config, Slice, pieConfig, simplePieConfig, computeSlices, renderPie
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Internal.Path as Path
+
+
+{-| Configuration for a pie or donut chart. -}
+type alias Config data =
+    { data : List data
+    , value : data -> Float
+    , label : data -> String
+    , colorFn : Int -> Theme.Color
+    , innerRadius : Float
+    , outerRadius : Float
+    , padAngle : Float
+    , startAngle : Float
+    }
+
+
+{-| A computed slice with layout information. -}
+type alias Slice data =
+    { datum : data
+    , value : Float
+    , percentage : Float
+    , startAngle : Float
+    , endAngle : Float
+    , color : Theme.Color
+    , label : String
+    }
+
+
+{-| Create a fully configured pie/donut chart config. -}
+pieConfig :
+    { data : List data
+    , value : data -> Float
+    , label : data -> String
+    , colorFn : Int -> Theme.Color
+    , innerRadius : Float
+    , outerRadius : Float
+    , padAngle : Float
+    , startAngle : Float
+    }
+    -> Config data
+pieConfig cfg =
+    cfg
+
+
+{-| Create a simple pie config with default colors and no donut hole. -}
+simplePieConfig :
+    { data : List data
+    , value : data -> Float
+    , label : data -> String
+    }
+    -> Config data
+simplePieConfig cfg =
+    { data = cfg.data
+    , value = cfg.value
+    , label = cfg.label
+    , colorFn = defaultColorFn
+    , innerRadius = 0
+    , outerRadius = 100
+    , padAngle = 0.02
+    , startAngle = 0
+    }
+
+
+{-| Compute slice layout from the configuration.
+
+Filters out data with zero or negative values before computing slices,
+since they produce nonsensical arc segments.
+-}
+computeSlices : Config data -> List (Slice data)
+computeSlices cfg =
+    let
+        positiveData =
+            List.filter (\d -> cfg.value d > 0) cfg.data
+
+        addValue d acc =
+            acc + cfg.value d
+
+        total =
+            List.foldl addValue 0 positiveData
+
+        safeTotal =
+            if total <= 0 then 1 else total
+
+        totalPad =
+            cfg.padAngle * toFloat (List.length positiveData)
+
+        availableAngle =
+            2 * pi - totalPad
+    in
+    buildSlices cfg positiveData safeTotal availableAngle cfg.startAngle 0 []
+
+
+buildSlices : Config data -> List data -> Float -> Float -> Float -> Int -> List (Slice data) -> List (Slice data)
+buildSlices cfg remaining total availAngle currentAngle idx acc =
+    case remaining of
+        [] ->
+            List.reverse acc
+
+        datum :: rest ->
+            let
+                val =
+                    cfg.value datum
+
+                pct =
+                    val / total
+
+                sliceAngle =
+                    pct * availAngle
+
+                sa =
+                    currentAngle
+
+                ea =
+                    currentAngle + sliceAngle
+
+                slice =
+                    { datum = datum
+                    , value = val
+                    , percentage = pct
+                    , startAngle = sa
+                    , endAngle = ea
+                    , color = cfg.colorFn idx
+                    , label = cfg.label datum
+                    }
+            in
+            buildSlices cfg rest total availAngle (ea + cfg.padAngle) (idx + 1) (slice :: acc)
+
+
+{-| Render a pie/donut chart as SVG centered at (cx, cy).
+
+Returns an SVG group element containing all slice paths and optional labels.
+-}
+renderPie : Config data -> Float -> Float -> Svg msg
+renderPie cfg cx cy =
+    let
+        slices =
+            computeSlices cfg
+
+        sliceElements =
+            List.map (renderSlice cfg cx cy) slices
+    in
+    Svg.g [] sliceElements
+
+
+renderSlice : Config data -> Float -> Float -> Slice data -> Svg msg
+renderSlice cfg cx cy slice =
+    let
+        pathD =
+            Path.arcPath
+                { cx = cx
+                , cy = cy
+                , innerRadius = cfg.innerRadius
+                , outerRadius = cfg.outerRadius
+                , startAngle = slice.startAngle
+                , endAngle = slice.endAngle
+                }
+    in
+    Svg.path
+        [ SvgAttr.d pathD
+        , SvgAttr.fill (Theme.toCssString slice.color)
+        , SvgAttr.stroke "#ffffff"
+        , SvgAttr.strokeWidth "1"
+        ]
+        []
+
+
+defaultColorFn : Int -> Theme.Color
+defaultColorFn idx =
+    case modBy 6 idx of
+        0 ->
+            Theme.Hex "#3498db"
+
+        1 ->
+            Theme.Hex "#e74c3c"
+
+        2 ->
+            Theme.Hex "#2ecc71"
+
+        3 ->
+            Theme.Hex "#f39c12"
+
+        4 ->
+            Theme.Hex "#9b59b6"
+
+        _ ->
+            Theme.Hex "#1abc9c"

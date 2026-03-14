@@ -1,0 +1,395 @@
+module Test.Theme exposing (main)
+
+import Basics exposing (..)
+import List
+import String
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Theme as Theme
+
+
+main : Test
+main =
+    describe "Chart.Theme"
+        [ colorTests
+        , toCssStringTests
+        , themeTests
+        , colorAtTests
+        , paddingTests
+        , themeFieldAccessTests
+        , constructorTests
+        ]
+
+
+colorTests : Test
+colorTests =
+    describe "Color types"
+        [ test "Hex wraps a string" <| \_ ->
+            case Theme.Hex "#ff0000" of
+                Theme.Hex s ->
+                    Expect.equal s "#ff0000"
+
+                _ ->
+                    Expect.fail "Expected Hex"
+        , test "Rgb wraps three ints" <| \_ ->
+            case Theme.Rgb 255 0 0 of
+                Theme.Rgb r g b ->
+                    Expect.equal (r + g + b) 255
+
+                _ ->
+                    Expect.fail "Expected Rgb"
+        , test "Rgba wraps three ints and a float" <| \_ ->
+            case Theme.Rgba 255 128 0 0.5 of
+                Theme.Rgba r g b a ->
+                    Expect.equal r 255
+
+                _ ->
+                    Expect.fail "Expected Rgba"
+        , test "Named wraps a string" <| \_ ->
+            case Theme.Named "red" of
+                Theme.Named n ->
+                    Expect.equal n "red"
+
+                _ ->
+                    Expect.fail "Expected Named"
+        ]
+
+
+toCssStringTests : Test
+toCssStringTests =
+    describe "toCssString"
+        [ test "Hex returns the hex string directly" <| \_ ->
+            Theme.toCssString (Theme.Hex "#3498db")
+                |> Expect.equal "#3498db"
+        , test "Rgb returns rgb() format" <| \_ ->
+            Theme.toCssString (Theme.Rgb 255 128 0)
+                |> Expect.equal "rgb(255,128,0)"
+        , test "Rgba returns rgba() format" <| \_ ->
+            Theme.toCssString (Theme.Rgba 100 200 50 0.8)
+                |> Expect.equal "rgba(100,200,50,0.8)"
+        , test "Named returns the name directly" <| \_ ->
+            Theme.toCssString (Theme.Named "steelblue")
+                |> Expect.equal "steelblue"
+        ]
+
+
+themeTests : Test
+themeTests =
+    describe "built-in themes"
+        [ test "light theme has white background" <| \_ ->
+            Theme.toCssString Theme.light.background
+                |> Expect.equal "#ffffff"
+        , test "dark theme has dark background" <| \_ ->
+            Theme.toCssString Theme.dark.background
+                |> Expect.equal "#1e1e2e"
+        , test "minimal theme has white background" <| \_ ->
+            Theme.toCssString Theme.minimal.background
+                |> Expect.equal "#ffffff"
+        , test "light theme has primary colors" <| \_ ->
+            List.length Theme.light.colors.primary
+                |> Expect.equal 6
+        , test "dark theme has primary colors" <| \_ ->
+            List.length Theme.dark.colors.primary
+                |> Expect.equal 6
+        , test "minimal theme has primary colors" <| \_ ->
+            List.length Theme.minimal.colors.primary
+                |> Expect.equal 6
+        , test "light theme font family is sans-serif" <| \_ ->
+            String.contains "sans-serif" Theme.light.font.family
+                |> Expect.equal True
+        , test "minimal theme font family is serif" <| \_ ->
+            String.contains "serif" Theme.minimal.font.family
+                |> Expect.equal True
+        , test "light axis line width is 1" <| \_ ->
+            Expect.equal Theme.light.axisStyle.lineWidth 1
+        , test "minimal axis line width is 0.5" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.minimal.axisStyle.lineWidth 0.5
+        , test "light grid is not dashed" <| \_ ->
+            Expect.equal Theme.light.gridStyle.dashed False
+        , test "minimal grid is dashed" <| \_ ->
+            Expect.equal Theme.minimal.gridStyle.dashed True
+        , test "dark grid opacity is 0.4" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.dark.gridStyle.opacity 0.4
+        , test "dark theme axis tick length is 5" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.dark.axisStyle.tickLength 5
+        , test "dark theme axis label color" <| \_ ->
+            Theme.toCssString Theme.dark.axisStyle.labelColor
+                |> Expect.equal "#ccd0d4"
+        , test "minimal theme grid width is 0.5" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.minimal.gridStyle.width 0.5
+        , test "minimal theme grid opacity is 0.3" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.minimal.gridStyle.opacity 0.3
+        , test "dark theme positive color" <| \_ ->
+            Theme.toCssString Theme.dark.colors.positive
+                |> Expect.equal "#55efc4"
+        , test "dark theme negative color" <| \_ ->
+            Theme.toCssString Theme.dark.colors.negative
+                |> Expect.equal "#ff7675"
+        , test "minimal theme positive color" <| \_ ->
+            Theme.toCssString Theme.minimal.colors.positive
+                |> Expect.equal "#27ae60"
+        , test "minimal theme negative color" <| \_ ->
+            Theme.toCssString Theme.minimal.colors.negative
+                |> Expect.equal "#c0392b"
+        , test "minimal theme neutral color" <| \_ ->
+            Theme.toCssString Theme.minimal.colors.neutral
+                |> Expect.equal "#bdc3c7"
+        , test "dark theme neutral color" <| \_ ->
+            Theme.toCssString Theme.dark.colors.neutral
+                |> Expect.equal "#636e72"
+        , test "minimal theme tick size is 10" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.minimal.font.tickSize 10
+        , test "minimal theme title size is 14" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.minimal.font.titleSize 14
+        , test "minimal theme label size is 11" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.minimal.font.labelSize 11
+        , test "dark theme font family" <| \_ ->
+            String.contains "sans-serif" Theme.dark.font.family
+                |> Expect.equal True
+        ]
+
+
+colorAtTests : Test
+colorAtTests =
+    describe "colorAt"
+        [ test "index 0 returns first color" <| \_ ->
+            Theme.colorAt 0 Theme.light.colors
+                |> Theme.toCssString
+                |> Expect.equal "#3498db"
+        , test "index wraps around" <| \_ ->
+            Theme.colorAt 6 Theme.light.colors
+                |> Theme.toCssString
+                |> Expect.equal "#3498db"
+        , test "index 1 returns second color" <| \_ ->
+            Theme.colorAt 1 Theme.light.colors
+                |> Theme.toCssString
+                |> Expect.equal "#e74c3c"
+        , test "index 5 returns last color" <| \_ ->
+            Theme.colorAt 5 Theme.light.colors
+                |> Theme.toCssString
+                |> Expect.equal "#1abc9c"
+        , test "empty palette returns neutral" <| \_ ->
+            let
+                emptyPalette =
+                    { primary = []
+                    , positive = Theme.Hex "#00ff00"
+                    , negative = Theme.Hex "#ff0000"
+                    , neutral = Theme.Hex "#808080"
+                    }
+            in
+            Theme.colorAt 0 emptyPalette
+                |> Theme.toCssString
+                |> Expect.equal "#808080"
+        , test "dark palette index 0" <| \_ ->
+            Theme.colorAt 0 Theme.dark.colors
+                |> Theme.toCssString
+                |> Expect.equal "#74b9ff"
+        , test "dark palette index 3" <| \_ ->
+            Theme.colorAt 3 Theme.dark.colors
+                |> Theme.toCssString
+                |> Expect.equal "#ffeaa7"
+        , test "minimal palette index 0" <| \_ ->
+            Theme.colorAt 0 Theme.minimal.colors
+                |> Theme.toCssString
+                |> Expect.equal "#2c3e50"
+        , test "minimal palette index 2" <| \_ ->
+            Theme.colorAt 2 Theme.minimal.colors
+                |> Theme.toCssString
+                |> Expect.equal "#34495e"
+        ]
+
+
+themeFieldAccessTests : Test
+themeFieldAccessTests =
+    describe "full theme evaluation"
+        [ test "dark theme all primary colors render" <| \_ ->
+            let
+                rendered =
+                    List.map Theme.toCssString Theme.dark.colors.primary
+            in
+            List.length rendered
+                |> Expect.equal 6
+        , test "minimal theme all primary colors render" <| \_ ->
+            let
+                rendered =
+                    List.map Theme.toCssString Theme.minimal.colors.primary
+            in
+            List.length rendered
+                |> Expect.equal 6
+        , test "dark theme axis style tick color renders" <| \_ ->
+            Theme.toCssString Theme.dark.axisStyle.tickColor
+                |> Expect.equal "#a0a0b0"
+        , test "minimal theme axis style line color renders" <| \_ ->
+            Theme.toCssString Theme.minimal.axisStyle.lineColor
+                |> Expect.equal "#cccccc"
+        , test "dark theme grid color renders" <| \_ ->
+            Theme.toCssString Theme.dark.gridStyle.color
+                |> Expect.equal "#404050"
+        , test "minimal theme grid color renders" <| \_ ->
+            Theme.toCssString Theme.minimal.gridStyle.color
+                |> Expect.equal "#eeeeee"
+        , test "dark theme background renders" <| \_ ->
+            Theme.toCssString Theme.dark.background
+                |> Expect.equal "#1e1e2e"
+        , test "minimal theme background renders" <| \_ ->
+            Theme.toCssString Theme.minimal.background
+                |> Expect.equal "#ffffff"
+        , test "dark theme font tick size" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Theme.dark.font.tickSize 11
+        , test "minimal theme font family contains serif" <| \_ ->
+            String.contains "Georgia" Theme.minimal.font.family
+                |> Expect.equal True
+        , test "dark theme is fully constructed" <| \_ ->
+            let
+                theme = Theme.dark
+                allColors = List.map Theme.toCssString theme.colors.primary
+                bg = Theme.toCssString theme.background
+                axisLine = Theme.toCssString theme.axisStyle.lineColor
+                axisTick = Theme.toCssString theme.axisStyle.tickColor
+                axisLabel = Theme.toCssString theme.axisStyle.labelColor
+                gridColor = Theme.toCssString theme.gridStyle.color
+                pos = Theme.toCssString theme.colors.positive
+                neg = Theme.toCssString theme.colors.negative
+                neut = Theme.toCssString theme.colors.neutral
+                total = List.length allColors
+                    + String.length bg
+                    + String.length axisLine
+                    + String.length axisTick
+                    + String.length axisLabel
+                    + String.length gridColor
+                    + String.length pos
+                    + String.length neg
+                    + String.length neut
+                    + round theme.font.labelSize
+                    + round theme.font.titleSize
+                    + round theme.font.tickSize
+                    + round theme.axisStyle.lineWidth
+                    + round theme.axisStyle.tickLength
+                    + round theme.gridStyle.width
+            in
+            Expect.true "dark theme total > 0" (total > 0)
+        , test "minimal theme is fully constructed" <| \_ ->
+            let
+                theme = Theme.minimal
+                allColors = List.map Theme.toCssString theme.colors.primary
+                bg = Theme.toCssString theme.background
+                axisLine = Theme.toCssString theme.axisStyle.lineColor
+                axisTick = Theme.toCssString theme.axisStyle.tickColor
+                axisLabel = Theme.toCssString theme.axisStyle.labelColor
+                gridColor = Theme.toCssString theme.gridStyle.color
+                pos = Theme.toCssString theme.colors.positive
+                neg = Theme.toCssString theme.colors.negative
+                neut = Theme.toCssString theme.colors.neutral
+                total = List.length allColors
+                    + String.length bg
+                    + String.length axisLine
+                    + String.length axisTick
+                    + String.length axisLabel
+                    + String.length gridColor
+                    + String.length pos
+                    + String.length neg
+                    + String.length neut
+                    + round theme.font.labelSize
+                    + round theme.font.titleSize
+                    + round theme.font.tickSize
+                    + round theme.axisStyle.lineWidth
+                    + round theme.axisStyle.tickLength
+                    + round theme.gridStyle.width
+            in
+            Expect.true "minimal theme total > 0" (total > 0)
+        ]
+
+
+paddingTests : Test
+paddingTests =
+    describe "defaultPadding"
+        [ test "has top" <| \_ ->
+            Expect.equal Theme.defaultPadding.top 20
+        , test "has right" <| \_ ->
+            Expect.equal Theme.defaultPadding.right 20
+        , test "has bottom" <| \_ ->
+            Expect.equal Theme.defaultPadding.bottom 40
+        , test "has left" <| \_ ->
+            Expect.equal Theme.defaultPadding.left 50
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "ColorPalette constructor" <| \_ ->
+            let
+                palette =
+                    Theme.ColorPalette
+                        [ Theme.Hex "#aaa" ]
+                        (Theme.Hex "#0f0")
+                        (Theme.Hex "#f00")
+                        (Theme.Hex "#888")
+            in
+            List.length palette.primary
+                |> Expect.equal 1
+        , test "FontConfig constructor" <| \_ ->
+            let
+                font =
+                    Theme.FontConfig "Arial" 12 16 10
+            in
+            Expect.equal font.family "Arial"
+        , test "AxisStyle constructor" <| \_ ->
+            let
+                axis =
+                    Theme.AxisStyle
+                        (Theme.Hex "#000")
+                        1.0
+                        (Theme.Hex "#111")
+                        5.0
+                        (Theme.Hex "#222")
+            in
+            Expect.within (Expect.Absolute 0.01) axis.lineWidth 1.0
+        , test "GridStyle constructor" <| \_ ->
+            let
+                grid =
+                    Theme.GridStyle
+                        (Theme.Hex "#ccc")
+                        1.0
+                        0.5
+                        True
+            in
+            Expect.equal grid.dashed True
+        , test "Theme constructor" <| \_ ->
+            let
+                palette =
+                    Theme.ColorPalette
+                        [ Theme.Hex "#aaa" ]
+                        (Theme.Hex "#0f0")
+                        (Theme.Hex "#f00")
+                        (Theme.Hex "#888")
+
+                font =
+                    Theme.FontConfig "Arial" 12 16 10
+
+                axis =
+                    Theme.AxisStyle
+                        (Theme.Hex "#000")
+                        1.0
+                        (Theme.Hex "#111")
+                        5.0
+                        (Theme.Hex "#222")
+
+                grid =
+                    Theme.GridStyle
+                        (Theme.Hex "#ccc")
+                        1.0
+                        0.5
+                        True
+
+                theme =
+                    Theme.Theme
+                        palette
+                        font
+                        (Theme.Hex "#fff")
+                        axis
+                        grid
+            in
+            Theme.toCssString theme.background
+                |> Expect.equal "#fff"
+        ]

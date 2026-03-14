@@ -1,0 +1,296 @@
+module Test.Interaction exposing (main)
+
+import Basics exposing (..)
+import Maybe exposing (Maybe(..))
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Interaction as Interaction
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Interaction"
+        [ brushDirectionTests
+        , defaultBrushConfigTests
+        , renderBrushOverlayTests
+        , nearestPointTests
+        , constructorTests
+        , overlayTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "BrushConfig constructor" <| \_ ->
+            let
+                cfg =
+                    Interaction.BrushConfig
+                        Interaction.BrushXY
+                        (Theme.Hex "#ff0000")
+                        0.25
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.opacity 0.25
+        ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+brushDirectionTests : Test
+brushDirectionTests =
+    describe "BrushDirection"
+        [ test "BrushX is valid" <| \_ ->
+            case Interaction.BrushX of
+                Interaction.BrushX ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BrushX"
+        , test "BrushY is valid" <| \_ ->
+            case Interaction.BrushY of
+                Interaction.BrushY ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BrushY"
+        , test "BrushXY is valid" <| \_ ->
+            case Interaction.BrushXY of
+                Interaction.BrushXY ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BrushXY"
+        ]
+
+
+defaultBrushConfigTests : Test
+defaultBrushConfigTests =
+    describe "defaultBrushConfig"
+        [ test "default direction is BrushX" <| \_ ->
+            case Interaction.defaultBrushConfig.direction of
+                Interaction.BrushX ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BrushX"
+        , test "default color is blue" <| \_ ->
+            Theme.toCssString Interaction.defaultBrushConfig.color
+                |> Expect.equal "#3498db"
+        , test "default opacity is 0.15" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Interaction.defaultBrushConfig.opacity 0.15
+        ]
+
+
+renderBrushOverlayTests : Test
+renderBrushOverlayTests =
+    describe "renderBrushOverlay"
+        [ test "does not crash with BrushX" <| \_ ->
+            let
+                _ =
+                    Interaction.renderBrushOverlay Interaction.defaultBrushConfig testArea 100 50 300 200
+            in
+            Expect.pass
+        , test "does not crash with BrushY" <| \_ ->
+            let
+                base =
+                    Interaction.defaultBrushConfig
+
+                cfg =
+                    { base | direction = Interaction.BrushY }
+
+                _ =
+                    Interaction.renderBrushOverlay cfg testArea 100 50 300 200
+            in
+            Expect.pass
+        , test "does not crash with BrushXY" <| \_ ->
+            let
+                base =
+                    Interaction.defaultBrushConfig
+
+                cfg =
+                    { base | direction = Interaction.BrushXY }
+
+                _ =
+                    Interaction.renderBrushOverlay cfg testArea 100 50 300 200
+            in
+            Expect.pass
+        , test "does not crash with reversed coordinates (x1 < x0)" <| \_ ->
+            let
+                _ =
+                    Interaction.renderBrushOverlay Interaction.defaultBrushConfig testArea 300 200 100 50
+            in
+            Expect.pass
+        , test "does not crash with zero-size brush" <| \_ ->
+            let
+                _ =
+                    Interaction.renderBrushOverlay Interaction.defaultBrushConfig testArea 200 150 200 150
+            in
+            Expect.pass
+        , test "does not crash with coordinates outside plot area" <| \_ ->
+            let
+                _ =
+                    Interaction.renderBrushOverlay Interaction.defaultBrushConfig testArea 0 0 700 500
+            in
+            Expect.pass
+        , test "does not crash with negative coordinates" <| \_ ->
+            let
+                _ =
+                    Interaction.renderBrushOverlay Interaction.defaultBrushConfig testArea -50 -30 100 100
+            in
+            Expect.pass
+        , test "does not crash with custom color and opacity" <| \_ ->
+            let
+                cfg =
+                    { direction = Interaction.BrushXY
+                    , color = Theme.Rgba 255 0 0 0.5
+                    , opacity = 0.3
+                    }
+
+                _ =
+                    Interaction.renderBrushOverlay cfg testArea 100 100 200 200
+            in
+            Expect.pass
+        ]
+
+
+nearestPointTests : Test
+nearestPointTests =
+    describe "nearestPoint"
+        [ test "empty list returns Nothing" <| \_ ->
+            Interaction.nearestPoint 5 5 []
+                |> Expect.equal Nothing
+        , test "single point returns that point" <| \_ ->
+            Interaction.nearestPoint 0 0 [ ( 3, 4 ) ]
+                |> Expect.equal (Just ( 3, 4 ))
+        , test "finds exact match" <| \_ ->
+            let
+                points =
+                    [ ( 1, 1 ), ( 5, 5 ), ( 10, 10 ) ]
+            in
+            Interaction.nearestPoint 5 5 points
+                |> Expect.equal (Just ( 5, 5 ))
+        , test "finds nearest of two points" <| \_ ->
+            let
+                points =
+                    [ ( 0, 0 ), ( 10, 10 ) ]
+            in
+            Interaction.nearestPoint 1 1 points
+                |> Expect.equal (Just ( 0, 0 ))
+        , test "finds nearest of three points" <| \_ ->
+            let
+                points =
+                    [ ( 0, 0 ), ( 5, 5 ), ( 10, 0 ) ]
+            in
+            Interaction.nearestPoint 4 4 points
+                |> Expect.equal (Just ( 5, 5 ))
+        , test "finds nearest when target is far from all points" <| \_ ->
+            let
+                points =
+                    [ ( 100, 100 ), ( 200, 200 ), ( 300, 300 ) ]
+            in
+            Interaction.nearestPoint 0 0 points
+                |> Expect.equal (Just ( 100, 100 ))
+        , test "finds nearest with negative coordinates" <| \_ ->
+            let
+                points =
+                    [ ( -10, -10 ), ( 10, 10 ) ]
+            in
+            Interaction.nearestPoint -8 -8 points
+                |> Expect.equal (Just ( -10, -10 ))
+        , test "finds nearest among many points" <| \_ ->
+            let
+                points =
+                    [ ( 0, 0 ), ( 10, 0 ), ( 20, 0 ), ( 30, 0 ), ( 40, 0 ), ( 50, 0 ) ]
+            in
+            Interaction.nearestPoint 22 0 points
+                |> Expect.equal (Just ( 20, 0 ))
+        , test "prefers first point when equidistant" <| \_ ->
+            let
+                points =
+                    [ ( 0, 0 ), ( 10, 0 ) ]
+            in
+            Interaction.nearestPoint 5 0 points
+                |> Expect.equal (Just ( 0, 0 ))
+        , test "works with floating point coordinates" <| \_ ->
+            let
+                points =
+                    [ ( 1.5, 2.5 ), ( 3.7, 4.1 ), ( 8.2, 1.3 ) ]
+            in
+            Interaction.nearestPoint 3.5 4.0 points
+                |> Expect.equal (Just ( 3.7, 4.1 ))
+        , test "works with all same points" <| \_ ->
+            let
+                points =
+                    [ ( 5, 5 ), ( 5, 5 ), ( 5, 5 ) ]
+            in
+            Interaction.nearestPoint 0 0 points
+                |> Expect.equal (Just ( 5, 5 ))
+        , test "target at origin finds closest to origin" <| \_ ->
+            let
+                points =
+                    [ ( 3, 4 ), ( 5, 12 ), ( 8, 15 ) ]
+            in
+            Interaction.nearestPoint 0 0 points
+                |> Expect.equal (Just ( 3, 4 ))
+        , test "finds nearest along Y axis" <| \_ ->
+            let
+                points =
+                    [ ( 0, 0 ), ( 0, 100 ), ( 0, 200 ) ]
+            in
+            Interaction.nearestPoint 0 90 points
+                |> Expect.equal (Just ( 0, 100 ))
+        , test "finds nearest along X axis" <| \_ ->
+            let
+                points =
+                    [ ( 0, 0 ), ( 100, 0 ), ( 200, 0 ) ]
+            in
+            Interaction.nearestPoint 150 0 points
+                |> Expect.equal (Just ( 100, 0 ))
+        ]
+
+
+overlayTests : Test
+overlayTests =
+    describe "hover and click overlays"
+        [ test "hoverOverlay does not crash" <| \_ ->
+            let
+                _ =
+                    Interaction.hoverOverlay testArea (\x y -> ( x, y ))
+            in
+            Expect.pass
+        , test "clickOverlay does not crash" <| \_ ->
+            let
+                _ =
+                    Interaction.clickOverlay testArea (\x y -> ( x, y ))
+            in
+            Expect.pass
+        , test "hoverOverlay with zero-size area does not crash" <| \_ ->
+            let
+                zeroArea =
+                    { x = 0, y = 0, width = 0, height = 0, totalWidth = 0, totalHeight = 0 }
+
+                _ =
+                    Interaction.hoverOverlay zeroArea (\x y -> ( x, y ))
+            in
+            Expect.pass
+        , test "clickOverlay with large area does not crash" <| \_ ->
+            let
+                largeArea =
+                    { x = 0, y = 0, width = 10000, height = 10000, totalWidth = 10000, totalHeight = 10000 }
+
+                _ =
+                    Interaction.clickOverlay largeArea (\x y -> ( x, y ))
+            in
+            Expect.pass
+        ]

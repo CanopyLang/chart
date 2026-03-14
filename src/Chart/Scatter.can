@@ -1,0 +1,164 @@
+module Chart.Scatter exposing
+    ( Series
+    , Shape(..)
+    , scatterSeries
+    , simpleScatterSeries
+    , renderScatter
+    )
+
+{-| Scatter plot series for rendering individual data points as shapes.
+
+Supports variable point size (bubble charts), multiple shapes,
+and custom coloring per data point.
+
+@docs Series, Shape, scatterSeries, simpleScatterSeries, renderScatter
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+
+
+{-| Shape of data points in a scatter plot. -}
+type Shape
+    = Circle
+    | Square
+    | Diamond
+    | Triangle
+
+
+{-| Configuration for a scatter plot series. -}
+type alias Series data =
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    , size : Float
+    , color : Theme.Color
+    , shape : Shape
+    , label : String
+    }
+
+
+{-| Create a fully configured scatter series. -}
+scatterSeries :
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    , size : Float
+    , color : Theme.Color
+    , shape : Shape
+    , label : String
+    }
+    -> Series data
+scatterSeries config =
+    config
+
+
+{-| Create a simple scatter series with default size and color. -}
+simpleScatterSeries :
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    }
+    -> Series data
+simpleScatterSeries config =
+    { data = config.data
+    , x = config.x
+    , y = config.y
+    , size = 5
+    , color = Theme.Hex "#3498db"
+    , shape = Circle
+    , label = "Series"
+    }
+
+
+{-| Render a scatter plot series into SVG within the given plot area and scales. -}
+renderScatter : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> Svg msg
+renderScatter series area xScale yScale =
+    let
+        points =
+            List.map (renderPoint series area xScale yScale) series.data
+    in
+    Svg.g [] points
+
+
+renderPoint : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> data -> Svg msg
+renderPoint series area xScale yScale datum =
+    let
+        xVal =
+            series.x datum
+
+        yVal =
+            series.y datum
+
+        svgX =
+            Coord.dataToSvgX area xScale.domainMin xScale.domainMax xVal
+
+        svgY =
+            Coord.dataToSvgY area yScale.domainMin yScale.domainMax yVal
+    in
+    renderShape series.shape series.size (Theme.toCssString series.color) svgX svgY
+
+
+renderShape : Shape -> Float -> String -> Float -> Float -> Svg msg
+renderShape shape size colorStr cx cy =
+    case shape of
+        Circle ->
+            Svg.circle
+                [ SvgAttr.cx (String.fromFloat cx)
+                , SvgAttr.cy (String.fromFloat cy)
+                , SvgAttr.r (String.fromFloat size)
+                , SvgAttr.fill colorStr
+                ]
+                []
+
+        Square ->
+            let
+                half = size
+                x = cx - half
+                y = cy - half
+                side = half * 2
+            in
+            Svg.rect
+                [ SvgAttr.x (String.fromFloat x)
+                , SvgAttr.y (String.fromFloat y)
+                , SvgAttr.width (String.fromFloat side)
+                , SvgAttr.height (String.fromFloat side)
+                , SvgAttr.fill colorStr
+                ]
+                []
+
+        Diamond ->
+            let
+                d = size
+                pts =
+                    String.fromFloat cx ++ "," ++ String.fromFloat (cy - d)
+                        ++ " " ++ String.fromFloat (cx + d) ++ "," ++ String.fromFloat cy
+                        ++ " " ++ String.fromFloat cx ++ "," ++ String.fromFloat (cy + d)
+                        ++ " " ++ String.fromFloat (cx - d) ++ "," ++ String.fromFloat cy
+            in
+            Svg.polygon
+                [ SvgAttr.points pts
+                , SvgAttr.fill colorStr
+                ]
+                []
+
+        Triangle ->
+            let
+                d = size
+                pts =
+                    String.fromFloat cx ++ "," ++ String.fromFloat (cy - d)
+                        ++ " " ++ String.fromFloat (cx + d) ++ "," ++ String.fromFloat (cy + d)
+                        ++ " " ++ String.fromFloat (cx - d) ++ "," ++ String.fromFloat (cy + d)
+            in
+            Svg.polygon
+                [ SvgAttr.points pts
+                , SvgAttr.fill colorStr
+                ]
+                []

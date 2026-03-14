@@ -1,0 +1,110 @@
+module Chart.Tooltip exposing
+    ( TooltipConfig
+    , CrosshairStyle(..)
+    , defaultConfig
+    , renderCrosshair
+    , formatTooltipValue
+    )
+
+{-| Tooltip configuration and crosshair rendering for chart interactivity.
+
+Tooltips display data details when users hover over chart elements.
+Crosshairs provide visual guides indicating the hovered position.
+
+@docs TooltipConfig, CrosshairStyle
+@docs defaultConfig, renderCrosshair, formatTooltipValue
+
+-}
+
+import Basics exposing (..)
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Format as Format
+
+
+{-| Style of crosshair lines shown at the tooltip position. -}
+type CrosshairStyle
+    = VerticalLine
+    | HorizontalLine
+    | Both
+    | NoCrosshair
+
+
+{-| Configuration for chart tooltips. -}
+type alias TooltipConfig =
+    { crosshair : CrosshairStyle
+    , crosshairColor : Theme.Color
+    , crosshairWidth : Float
+    , offsetX : Float
+    , offsetY : Float
+    }
+
+
+{-| Default tooltip configuration with a vertical crosshair. -}
+defaultConfig : TooltipConfig
+defaultConfig =
+    { crosshair = VerticalLine
+    , crosshairColor = Theme.Hex "#999999"
+    , crosshairWidth = 1
+    , offsetX = 10
+    , offsetY = -10
+    }
+
+
+{-| Render crosshair lines at a given SVG position within the plot area.
+
+Returns an SVG group containing the configured crosshair lines.
+-}
+renderCrosshair : TooltipConfig -> Coord.PlotArea -> Float -> Float -> Svg msg
+renderCrosshair cfg area svgX svgY =
+    case cfg.crosshair of
+        NoCrosshair ->
+            Svg.g [] []
+
+        VerticalLine ->
+            Svg.g [] [ verticalCrosshair cfg area svgX ]
+
+        HorizontalLine ->
+            Svg.g [] [ horizontalCrosshair cfg area svgY ]
+
+        Both ->
+            Svg.g [] [ verticalCrosshair cfg area svgX, horizontalCrosshair cfg area svgY ]
+
+
+verticalCrosshair : TooltipConfig -> Coord.PlotArea -> Float -> Svg msg
+verticalCrosshair cfg area svgX =
+    Svg.line
+        [ SvgAttr.x1 (String.fromFloat svgX)
+        , SvgAttr.y1 (String.fromFloat area.y)
+        , SvgAttr.x2 (String.fromFloat svgX)
+        , SvgAttr.y2 (String.fromFloat (area.y + area.height))
+        , SvgAttr.stroke (Theme.toCssString cfg.crosshairColor)
+        , SvgAttr.strokeWidth (String.fromFloat cfg.crosshairWidth)
+        , SvgAttr.strokeDasharray "4,4"
+        , SvgAttr.opacity "0.6"
+        ]
+        []
+
+
+horizontalCrosshair : TooltipConfig -> Coord.PlotArea -> Float -> Svg msg
+horizontalCrosshair cfg area svgY =
+    Svg.line
+        [ SvgAttr.x1 (String.fromFloat area.x)
+        , SvgAttr.y1 (String.fromFloat svgY)
+        , SvgAttr.x2 (String.fromFloat (area.x + area.width))
+        , SvgAttr.y2 (String.fromFloat svgY)
+        , SvgAttr.stroke (Theme.toCssString cfg.crosshairColor)
+        , SvgAttr.strokeWidth (String.fromFloat cfg.crosshairWidth)
+        , SvgAttr.strokeDasharray "4,4"
+        , SvgAttr.opacity "0.6"
+        ]
+        []
+
+
+{-| Format a data value for display in a tooltip, using smart precision. -}
+formatTooltipValue : Float -> String
+formatTooltipValue =
+    Format.smartFormat

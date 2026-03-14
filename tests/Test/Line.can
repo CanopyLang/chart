@@ -1,0 +1,489 @@
+module Test.Line exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Line as Line
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Path as Path
+
+
+main : Test
+main =
+    describe "Chart.Line"
+        [ simpleLineSeriesTests
+        , lineSeriesTests
+        , renderLineTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "Line.Series constructor" <| \_ ->
+            let
+                s =
+                    Line.Series
+                        sampleData
+                        .xVal
+                        .yVal
+                        (Theme.Hex "#000")
+                        2.0
+                        "TestLine"
+                        Path.Linear
+                        False
+                        3.0
+                        []
+            in
+            Expect.equal s.label "TestLine"
+        ]
+
+
+type alias Point =
+    { xVal : Float
+    , yVal : Float
+    }
+
+
+sampleData : List Point
+sampleData =
+    [ { xVal = 0, yVal = 10 }
+    , { xVal = 1, yVal = 20 }
+    , { xVal = 2, yVal = 15 }
+    , { xVal = 3, yVal = 30 }
+    ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+testXScale : Scale.ContinuousScale
+testXScale =
+    { domainMin = 0, domainMax = 3, rangeMin = 50, rangeMax = 550 }
+
+
+testYScale : Scale.ContinuousScale
+testYScale =
+    { domainMin = 0, domainMax = 30, rangeMin = 20, rangeMax = 380 }
+
+
+simpleLineSeriesTests : Test
+simpleLineSeriesTests =
+    describe "simpleLineSeries"
+        [ test "Point constructor works" <| \_ ->
+            let
+                p = Point 1.0 2.0
+            in
+            Expect.within (Expect.Absolute 0.01) p.xVal 1.0
+        , test "uses provided data" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 4
+        , test "default color is blue hex" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "#3498db"
+        , test "default width is 2" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.width 2
+        , test "default interpolation is Linear" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            case s.interpolation of
+                Path.Linear ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Linear interpolation"
+        , test "default showDots is False" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal s.showDots False
+        , test "default dotRadius is 3" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.dotRadius 3
+        , test "default dashed is empty" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal s.dashed []
+        , test "default label is Series" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal s.label "Series"
+        , test "x accessor works correctly" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            s.x { xVal = 5.0, yVal = 10.0 }
+                |> Expect.within (Expect.Absolute 0.01) 5.0
+        , test "y accessor works correctly" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            s.y { xVal = 5.0, yVal = 10.0 }
+                |> Expect.within (Expect.Absolute 0.01) 10.0
+        , test "empty data produces series with empty list" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal (List.length s.data) 0
+        ]
+
+
+lineSeriesTests : Test
+lineSeriesTests =
+    describe "lineSeries"
+        [ test "preserves all config fields" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Rgb 255 0 0
+                        , width = 3
+                        , label = "Revenue"
+                        , interpolation = Path.MonotoneX
+                        , showDots = True
+                        , dotRadius = 5
+                        , dashed = [ 4, 2 ]
+                        }
+            in
+            Expect.equal s.label "Revenue"
+        , test "custom color is preserved" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Rgb 255 0 0
+                        , width = 3
+                        , label = "Revenue"
+                        , interpolation = Path.MonotoneX
+                        , showDots = True
+                        , dotRadius = 5
+                        , dashed = [ 4, 2 ]
+                        }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "rgb(255,0,0)"
+        , test "showDots True is preserved" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#ff0000"
+                        , width = 3
+                        , label = "Test"
+                        , interpolation = Path.Linear
+                        , showDots = True
+                        , dotRadius = 5
+                        , dashed = []
+                        }
+            in
+            Expect.equal s.showDots True
+        , test "dashed pattern is preserved" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#ff0000"
+                        , width = 1
+                        , label = "Dashed"
+                        , interpolation = Path.Linear
+                        , showDots = False
+                        , dotRadius = 3
+                        , dashed = [ 5, 3, 1 ]
+                        }
+            in
+            Expect.equal s.dashed [ 5, 3, 1 ]
+        , test "StepBefore interpolation is preserved" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#000"
+                        , width = 1
+                        , label = "Step"
+                        , interpolation = Path.StepBefore
+                        , showDots = False
+                        , dotRadius = 3
+                        , dashed = []
+                        }
+            in
+            case s.interpolation of
+                Path.StepBefore ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected StepBefore interpolation"
+        ]
+
+
+renderLineTests : Test
+renderLineTests =
+    describe "renderLine"
+        [ test "does not crash with sample data" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with empty data" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with single data point" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = [ { xVal = 1, yVal = 5 } ]
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with dots enabled" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Test"
+                        , interpolation = Path.Linear
+                        , showDots = True
+                        , dotRadius = 4
+                        , dashed = []
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with MonotoneX interpolation" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Test"
+                        , interpolation = Path.MonotoneX
+                        , showDots = False
+                        , dotRadius = 3
+                        , dashed = []
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with StepAfter interpolation" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Test"
+                        , interpolation = Path.StepAfter
+                        , showDots = False
+                        , dotRadius = 3
+                        , dashed = []
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with dashed line" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Dashed"
+                        , interpolation = Path.Linear
+                        , showDots = False
+                        , dotRadius = 3
+                        , dashed = [ 5, 5 ]
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with zero-range scale" <| \_ ->
+            let
+                zeroScale =
+                    { domainMin = 5, domainMax = 5, rangeMin = 0, rangeMax = 500 }
+
+                s =
+                    Line.simpleLineSeries
+                        { data = [ { xVal = 5, yVal = 5 } ]
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Line.renderLine s testArea zeroScale zeroScale
+            in
+            Expect.pass
+        , test "does not crash with negative data" <| \_ ->
+            let
+                negativeScale =
+                    { domainMin = -50, domainMax = 50, rangeMin = 0, rangeMax = 500 }
+
+                negData =
+                    [ { xVal = -10, yVal = -20 }
+                    , { xVal = 0, yVal = 0 }
+                    , { xVal = 10, yVal = 20 }
+                    ]
+
+                s =
+                    Line.simpleLineSeries
+                        { data = negData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Line.renderLine s testArea negativeScale negativeScale
+            in
+            Expect.pass
+        , test "does not crash with StepBefore interpolation" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Test"
+                        , interpolation = Path.StepBefore
+                        , showDots = True
+                        , dotRadius = 3
+                        , dashed = [ 3, 2 ]
+                        }
+
+                _ =
+                    Line.renderLine s testArea testXScale testYScale
+            in
+            Expect.pass
+        ]

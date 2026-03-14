@@ -1,0 +1,343 @@
+module Test.Legend exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Legend as Legend
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Legend"
+        [ legendPositionTests
+        , legendDirectionTests
+        , defaultConfigTests
+        , renderLegendTests
+        , constructorTests
+        ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+sampleItems : List Legend.LegendItem
+sampleItems =
+    [ { label = "Revenue", color = Theme.Hex "#3498db" }
+    , { label = "Cost", color = Theme.Hex "#e74c3c" }
+    , { label = "Profit", color = Theme.Hex "#2ecc71" }
+    ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "LegendConfig constructor" <| \_ ->
+            let
+                cfg =
+                    Legend.LegendConfig
+                        Legend.TopLeft
+                        Legend.LegendHorizontal
+                        12.0
+                        14.0
+                        20.0
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.fontSize 12.0
+        , test "LegendItem constructor" <| \_ ->
+            let
+                item =
+                    Legend.LegendItem "Test" (Theme.Hex "#abc")
+            in
+            Expect.equal item.label "Test"
+        ]
+
+
+legendPositionTests : Test
+legendPositionTests =
+    describe "LegendPosition"
+        [ test "TopLeft is valid" <| \_ ->
+            case Legend.TopLeft of
+                Legend.TopLeft ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected TopLeft"
+        , test "TopCenter is valid" <| \_ ->
+            case Legend.TopCenter of
+                Legend.TopCenter ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected TopCenter"
+        , test "TopRight is valid" <| \_ ->
+            case Legend.TopRight of
+                Legend.TopRight ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected TopRight"
+        , test "BottomLeft is valid" <| \_ ->
+            case Legend.BottomLeft of
+                Legend.BottomLeft ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BottomLeft"
+        , test "BottomCenter is valid" <| \_ ->
+            case Legend.BottomCenter of
+                Legend.BottomCenter ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BottomCenter"
+        , test "BottomRight is valid" <| \_ ->
+            case Legend.BottomRight of
+                Legend.BottomRight ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected BottomRight"
+        ]
+
+
+legendDirectionTests : Test
+legendDirectionTests =
+    describe "LegendDirection"
+        [ test "LegendHorizontal is valid" <| \_ ->
+            case Legend.LegendHorizontal of
+                Legend.LegendHorizontal ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected LegendHorizontal"
+        , test "LegendVertical is valid" <| \_ ->
+            case Legend.LegendVertical of
+                Legend.LegendVertical ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected LegendVertical"
+        ]
+
+
+defaultConfigTests : Test
+defaultConfigTests =
+    describe "defaultConfig"
+        [ test "default position is TopRight" <| \_ ->
+            case Legend.defaultConfig.position of
+                Legend.TopRight ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected TopRight"
+        , test "default direction is LegendHorizontal" <| \_ ->
+            case Legend.defaultConfig.direction of
+                Legend.LegendHorizontal ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected LegendHorizontal"
+        , test "default fontSize is 11" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Legend.defaultConfig.fontSize 11
+        , test "default swatchSize is 12" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Legend.defaultConfig.swatchSize 12
+        , test "default spacing is 20" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Legend.defaultConfig.spacing 20
+        ]
+
+
+renderLegendTests : Test
+renderLegendTests =
+    describe "renderLegend"
+        [ test "does not crash with sample items in horizontal mode" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with empty items" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea []
+            in
+            Expect.pass
+        , test "does not crash with single item" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea
+                        [ { label = "Only", color = Theme.Hex "#000" } ]
+            in
+            Expect.pass
+        , test "does not crash in vertical mode" <| \_ ->
+            let
+                cfg =
+                    { position = Legend.TopLeft
+                    , direction = Legend.LegendVertical
+                    , fontSize = 12
+                    , swatchSize = 14
+                    , spacing = 16
+                    }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with TopLeft position" <| \_ ->
+            let
+                base =
+                    Legend.defaultConfig
+
+                cfg =
+                    { base | position = Legend.TopLeft }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with TopCenter position" <| \_ ->
+            let
+                base =
+                    Legend.defaultConfig
+
+                cfg =
+                    { base | position = Legend.TopCenter }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with BottomLeft position" <| \_ ->
+            let
+                base =
+                    Legend.defaultConfig
+
+                cfg =
+                    { base | position = Legend.BottomLeft }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with BottomCenter position" <| \_ ->
+            let
+                base =
+                    Legend.defaultConfig
+
+                cfg =
+                    { base | position = Legend.BottomCenter }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with BottomRight position" <| \_ ->
+            let
+                base =
+                    Legend.defaultConfig
+
+                cfg =
+                    { base | position = Legend.BottomRight }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "does not crash with many items" <| \_ ->
+            let
+                manyItems =
+                    [ { label = "A", color = Theme.Hex "#111" }
+                    , { label = "B", color = Theme.Hex "#222" }
+                    , { label = "C", color = Theme.Hex "#333" }
+                    , { label = "D", color = Theme.Hex "#444" }
+                    , { label = "E", color = Theme.Hex "#555" }
+                    , { label = "F", color = Theme.Hex "#666" }
+                    , { label = "G", color = Theme.Hex "#777" }
+                    , { label = "H", color = Theme.Hex "#888" }
+                    ]
+
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea manyItems
+            in
+            Expect.pass
+        , test "does not crash with long label text" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea
+                        [ { label = "This is a very long legend label that might overflow", color = Theme.Hex "#000" } ]
+            in
+            Expect.pass
+        , test "does not crash with empty label text" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea
+                        [ { label = "", color = Theme.Hex "#000" } ]
+            in
+            Expect.pass
+        , test "does not crash with RGB color" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea
+                        [ { label = "RGB", color = Theme.Rgb 128 64 32 } ]
+            in
+            Expect.pass
+        , test "does not crash with Named color" <| \_ ->
+            let
+                _ =
+                    Legend.renderLegend Legend.defaultConfig testArea
+                        [ { label = "Named", color = Theme.Named "coral" } ]
+            in
+            Expect.pass
+        , test "vertical mode with multiple items does not crash" <| \_ ->
+            let
+                cfg =
+                    { position = Legend.BottomRight
+                    , direction = Legend.LegendVertical
+                    , fontSize = 12
+                    , swatchSize = 14
+                    , spacing = 16
+                    }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        , test "vertical mode with single item does not crash" <| \_ ->
+            let
+                cfg =
+                    { position = Legend.TopCenter
+                    , direction = Legend.LegendVertical
+                    , fontSize = 10
+                    , swatchSize = 10
+                    , spacing = 10
+                    }
+
+                _ =
+                    Legend.renderLegend cfg testArea
+                        [ { label = "Solo", color = Theme.Hex "#abc" } ]
+            in
+            Expect.pass
+        , test "horizontal mode with BottomCenter does not crash" <| \_ ->
+            let
+                cfg =
+                    { position = Legend.BottomCenter
+                    , direction = Legend.LegendHorizontal
+                    , fontSize = 11
+                    , swatchSize = 12
+                    , spacing = 20
+                    }
+
+                _ =
+                    Legend.renderLegend cfg testArea sampleItems
+            in
+            Expect.pass
+        ]

@@ -1,0 +1,289 @@
+module Chart.Theme exposing
+    ( Theme
+    , Color(..)
+    , ColorPalette
+    , FontConfig
+    , AxisStyle
+    , GridStyle
+    , light
+    , dark
+    , minimal
+    , toCssString
+    , defaultPadding
+    , colorAt
+    )
+
+{-| Theme configuration for charts.
+
+Themes control colors, fonts, and styling for all chart elements.
+Three built-in themes are provided: light, dark, and minimal.
+
+@docs Theme, Color, ColorPalette, FontConfig, AxisStyle, GridStyle
+@docs light, dark, minimal
+@docs toCssString, defaultPadding, colorAt
+
+-}
+
+import Basics exposing (..)
+import String
+import List
+
+
+{-| A color value for chart elements. Supports hex strings, RGB, RGBA, and named CSS colors. -}
+type Color
+    = Hex String
+    | Rgb Int Int Int
+    | Rgba Int Int Int Float
+    | Named String
+
+
+{-| Palette of colors used to style chart series and data markers. -}
+type alias ColorPalette =
+    { primary : List Color
+    , positive : Color
+    , negative : Color
+    , neutral : Color
+    }
+
+
+{-| Font configuration controlling typeface and sizes for labels, titles, and ticks. -}
+type alias FontConfig =
+    { family : String
+    , labelSize : Float
+    , titleSize : Float
+    , tickSize : Float
+    }
+
+
+{-| Styling for chart axes including line widths, colors, and tick appearance. -}
+type alias AxisStyle =
+    { lineColor : Color
+    , lineWidth : Float
+    , tickColor : Color
+    , tickLength : Float
+    , labelColor : Color
+    }
+
+
+{-| Styling for chart grid lines. -}
+type alias GridStyle =
+    { color : Color
+    , width : Float
+    , opacity : Float
+    , dashed : Bool
+    }
+
+
+{-| Complete theme configuration controlling visual appearance of all chart elements. -}
+type alias Theme =
+    { colors : ColorPalette
+    , font : FontConfig
+    , background : Color
+    , axisStyle : AxisStyle
+    , gridStyle : GridStyle
+    }
+
+
+{-| A default padding value used when none is specified. -}
+defaultPadding : { top : Float, right : Float, bottom : Float, left : Float }
+defaultPadding =
+    { top = 20, right = 20, bottom = 40, left = 50 }
+
+
+{-| Convert a Color to a CSS-compatible string representation. -}
+toCssString : Color -> String
+toCssString color =
+    case color of
+        Hex s ->
+            s
+
+        Rgb r g b ->
+            "rgb(" ++ String.fromInt r ++ "," ++ String.fromInt g ++ "," ++ String.fromInt b ++ ")"
+
+        Rgba r g b a ->
+            "rgba(" ++ String.fromInt r ++ "," ++ String.fromInt g ++ "," ++ String.fromInt b ++ "," ++ String.fromFloat a ++ ")"
+
+        Named n ->
+            n
+
+
+{-| Get the color at a given index from the palette, cycling if the index exceeds the list length. -}
+colorAt : Int -> ColorPalette -> Color
+colorAt index palette =
+    let
+        len =
+            List.length palette.primary
+    in
+    if len == 0 then
+        palette.neutral
+    else
+        getColorHelper (modBy len index) palette.primary palette.neutral
+
+
+getColorHelper : Int -> List Color -> Color -> Color
+getColorHelper n colors fallback =
+    case colors of
+        [] ->
+            fallback
+
+        c :: rest ->
+            if n <= 0 then
+                c
+            else
+                getColorHelper (n - 1) rest fallback
+
+
+{-| Light theme with a white background and soft colors. Suitable for most dashboards. -}
+light : Theme
+light =
+    { colors = lightPalette
+    , font = defaultFont
+    , background = Hex "#ffffff"
+    , axisStyle = lightAxisStyle
+    , gridStyle = lightGridStyle
+    }
+
+
+{-| Dark theme with a dark background and vibrant colors. Suitable for dark-mode UIs. -}
+dark : Theme
+dark =
+    { colors = darkPalette
+    , font = defaultFont
+    , background = Hex "#1e1e2e"
+    , axisStyle = darkAxisStyle
+    , gridStyle = darkGridStyle
+    }
+
+
+{-| Minimal theme with subtle colors and thin lines. Suitable for print and clean layouts. -}
+minimal : Theme
+minimal =
+    { colors = minimalPalette
+    , font = minimalFont
+    , background = Hex "#ffffff"
+    , axisStyle = minimalAxisStyle
+    , gridStyle = minimalGridStyle
+    }
+
+
+lightPalette : ColorPalette
+lightPalette =
+    { primary =
+        [ Hex "#3498db"
+        , Hex "#e74c3c"
+        , Hex "#2ecc71"
+        , Hex "#f39c12"
+        , Hex "#9b59b6"
+        , Hex "#1abc9c"
+        ]
+    , positive = Hex "#2ecc71"
+    , negative = Hex "#e74c3c"
+    , neutral = Hex "#95a5a6"
+    }
+
+
+darkPalette : ColorPalette
+darkPalette =
+    { primary =
+        [ Hex "#74b9ff"
+        , Hex "#ff7675"
+        , Hex "#55efc4"
+        , Hex "#ffeaa7"
+        , Hex "#a29bfe"
+        , Hex "#81ecec"
+        ]
+    , positive = Hex "#55efc4"
+    , negative = Hex "#ff7675"
+    , neutral = Hex "#636e72"
+    }
+
+
+minimalPalette : ColorPalette
+minimalPalette =
+    { primary =
+        [ Hex "#2c3e50"
+        , Hex "#7f8c8d"
+        , Hex "#34495e"
+        , Hex "#95a5a6"
+        , Hex "#bdc3c7"
+        , Hex "#ecf0f1"
+        ]
+    , positive = Hex "#27ae60"
+    , negative = Hex "#c0392b"
+    , neutral = Hex "#bdc3c7"
+    }
+
+
+defaultFont : FontConfig
+defaultFont =
+    { family = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+    , labelSize = 12
+    , titleSize = 16
+    , tickSize = 11
+    }
+
+
+minimalFont : FontConfig
+minimalFont =
+    { family = "Georgia, 'Times New Roman', serif"
+    , labelSize = 11
+    , titleSize = 14
+    , tickSize = 10
+    }
+
+
+lightAxisStyle : AxisStyle
+lightAxisStyle =
+    { lineColor = Hex "#333333"
+    , lineWidth = 1
+    , tickColor = Hex "#333333"
+    , tickLength = 5
+    , labelColor = Hex "#333333"
+    }
+
+
+darkAxisStyle : AxisStyle
+darkAxisStyle =
+    { lineColor = Hex "#a0a0b0"
+    , lineWidth = 1
+    , tickColor = Hex "#a0a0b0"
+    , tickLength = 5
+    , labelColor = Hex "#ccd0d4"
+    }
+
+
+minimalAxisStyle : AxisStyle
+minimalAxisStyle =
+    { lineColor = Hex "#cccccc"
+    , lineWidth = 0.5
+    , tickColor = Hex "#cccccc"
+    , tickLength = 3
+    , labelColor = Hex "#666666"
+    }
+
+
+lightGridStyle : GridStyle
+lightGridStyle =
+    { color = Hex "#e0e0e0"
+    , width = 1
+    , opacity = 0.5
+    , dashed = False
+    }
+
+
+darkGridStyle : GridStyle
+darkGridStyle =
+    { color = Hex "#404050"
+    , width = 1
+    , opacity = 0.4
+    , dashed = False
+    }
+
+
+minimalGridStyle : GridStyle
+minimalGridStyle =
+    { color = Hex "#eeeeee"
+    , width = 0.5
+    , opacity = 0.3
+    , dashed = True
+    }

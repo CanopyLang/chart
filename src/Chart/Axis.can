@@ -1,0 +1,347 @@
+module Chart.Axis exposing
+    ( AxisPosition(..)
+    , AxisConfig
+    , GridConfig
+    , defaultAxisConfig
+    , defaultGridConfig
+    , renderXAxis
+    , renderYAxis
+    , renderXGrid
+    , renderYGrid
+    )
+
+{-| Axis rendering for charts including tick marks, labels, and grid lines.
+
+Axes translate scale information into visible SVG elements: lines, tick marks,
+and text labels positioned along the edge of the plot area.
+
+@docs AxisPosition, AxisConfig, GridConfig
+@docs defaultAxisConfig, defaultGridConfig
+@docs renderXAxis, renderYAxis, renderXGrid, renderYGrid
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Scale as Scale
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Format as Format
+
+
+{-| Where to place an axis relative to the plot area. -}
+type AxisPosition
+    = Top
+    | Bottom
+    | Left
+    | Right
+
+
+{-| Configuration for axis appearance and behavior. -}
+type alias AxisConfig =
+    { position : AxisPosition
+    , tickCount : Int
+    , tickFormat : Float -> String
+    , label : String
+    , lineColor : Theme.Color
+    , lineWidth : Float
+    , tickColor : Theme.Color
+    , tickLength : Float
+    , labelColor : Theme.Color
+    , labelSize : Float
+    }
+
+
+{-| Configuration for grid lines. -}
+type alias GridConfig =
+    { color : Theme.Color
+    , width : Float
+    , opacity : Float
+    , dashed : Bool
+    }
+
+
+{-| Default axis configuration using a given theme. -}
+defaultAxisConfig : Theme.Theme -> AxisConfig
+defaultAxisConfig theme =
+    { position = Bottom
+    , tickCount = 8
+    , tickFormat = Format.smartFormat
+    , label = ""
+    , lineColor = theme.axisStyle.lineColor
+    , lineWidth = theme.axisStyle.lineWidth
+    , tickColor = theme.axisStyle.tickColor
+    , tickLength = theme.axisStyle.tickLength
+    , labelColor = theme.axisStyle.labelColor
+    , labelSize = theme.font.tickSize
+    }
+
+
+{-| Default grid configuration using a given theme. -}
+defaultGridConfig : Theme.Theme -> GridConfig
+defaultGridConfig theme =
+    { color = theme.gridStyle.color
+    , width = theme.gridStyle.width
+    , opacity = theme.gridStyle.opacity
+    , dashed = theme.gridStyle.dashed
+    }
+
+
+{-| Render an X axis with tick marks and labels at the bottom or top of the plot area. -}
+renderXAxis : AxisConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Svg msg
+renderXAxis cfg area scale =
+    let
+        tickVals =
+            Scale.ticks scale cfg.tickCount
+
+        yPos =
+            case cfg.position of
+                Bottom -> area.y + area.height
+                Top -> area.y
+                _ -> area.y + area.height
+
+        axisLine =
+            Svg.line
+                [ SvgAttr.x1 (String.fromFloat area.x)
+                , SvgAttr.y1 (String.fromFloat yPos)
+                , SvgAttr.x2 (String.fromFloat (area.x + area.width))
+                , SvgAttr.y2 (String.fromFloat yPos)
+                , SvgAttr.stroke (Theme.toCssString cfg.lineColor)
+                , SvgAttr.strokeWidth (String.fromFloat cfg.lineWidth)
+                ]
+                []
+
+        tickElements =
+            List.map (renderXTick cfg area scale yPos) tickVals
+
+        labelElement =
+            if cfg.label == "" then
+                Svg.g [] []
+            else
+                let
+                    labelY =
+                        case cfg.position of
+                            Bottom -> yPos + cfg.tickLength + cfg.labelSize + 18
+                            Top -> yPos - cfg.tickLength - cfg.labelSize - 8
+                            _ -> yPos + cfg.tickLength + cfg.labelSize + 18
+                in
+                Svg.text_
+                    [ SvgAttr.x (String.fromFloat (area.x + area.width / 2))
+                    , SvgAttr.y (String.fromFloat labelY)
+                    , SvgAttr.textAnchor "middle"
+                    , SvgAttr.fill (Theme.toCssString cfg.labelColor)
+                    , SvgAttr.fontSize (String.fromFloat (cfg.labelSize + 2))
+                    ]
+                    [ Svg.text cfg.label ]
+    in
+    Svg.g [] (axisLine :: labelElement :: tickElements)
+
+
+renderXTick : AxisConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Float -> Float -> Svg msg
+renderXTick cfg area scale yPos value =
+    let
+        xPos =
+            Scale.apply scale value
+
+        tickEnd =
+            case cfg.position of
+                Bottom -> yPos + cfg.tickLength
+                Top -> yPos - cfg.tickLength
+                _ -> yPos + cfg.tickLength
+
+        textY =
+            case cfg.position of
+                Bottom -> yPos + cfg.tickLength + cfg.labelSize + 2
+                Top -> yPos - cfg.tickLength - 4
+                _ -> yPos + cfg.tickLength + cfg.labelSize + 2
+    in
+    Svg.g []
+        [ Svg.line
+            [ SvgAttr.x1 (String.fromFloat xPos)
+            , SvgAttr.y1 (String.fromFloat yPos)
+            , SvgAttr.x2 (String.fromFloat xPos)
+            , SvgAttr.y2 (String.fromFloat tickEnd)
+            , SvgAttr.stroke (Theme.toCssString cfg.tickColor)
+            , SvgAttr.strokeWidth (String.fromFloat cfg.lineWidth)
+            ]
+            []
+        , Svg.text_
+            [ SvgAttr.x (String.fromFloat xPos)
+            , SvgAttr.y (String.fromFloat textY)
+            , SvgAttr.textAnchor "middle"
+            , SvgAttr.fill (Theme.toCssString cfg.labelColor)
+            , SvgAttr.fontSize (String.fromFloat cfg.labelSize)
+            ]
+            [ Svg.text (cfg.tickFormat value) ]
+        ]
+
+
+{-| Render a Y axis with tick marks and labels on the left or right of the plot area. -}
+renderYAxis : AxisConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Svg msg
+renderYAxis cfg area scale =
+    let
+        tickVals =
+            Scale.ticks scale cfg.tickCount
+
+        xPos =
+            case cfg.position of
+                Left -> area.x
+                Right -> area.x + area.width
+                _ -> area.x
+
+        axisLine =
+            Svg.line
+                [ SvgAttr.x1 (String.fromFloat xPos)
+                , SvgAttr.y1 (String.fromFloat area.y)
+                , SvgAttr.x2 (String.fromFloat xPos)
+                , SvgAttr.y2 (String.fromFloat (area.y + area.height))
+                , SvgAttr.stroke (Theme.toCssString cfg.lineColor)
+                , SvgAttr.strokeWidth (String.fromFloat cfg.lineWidth)
+                ]
+                []
+
+        tickElements =
+            List.map (renderYTick cfg area scale xPos) tickVals
+
+        labelElement =
+            if cfg.label == "" then
+                Svg.g [] []
+            else
+                let
+                    labelOffset =
+                        cfg.labelSize * 2.5 + cfg.tickLength
+
+                    labelX =
+                        case cfg.position of
+                            Left -> xPos - labelOffset
+                            Right -> xPos + labelOffset
+                            _ -> xPos - labelOffset
+                in
+                Svg.text_
+                    [ SvgAttr.x (String.fromFloat labelX)
+                    , SvgAttr.y (String.fromFloat (area.y + area.height / 2))
+                    , SvgAttr.textAnchor "middle"
+                    , SvgAttr.fill (Theme.toCssString cfg.labelColor)
+                    , SvgAttr.fontSize (String.fromFloat (cfg.labelSize + 2))
+                    , SvgAttr.transform ("rotate(-90," ++ String.fromFloat labelX ++ "," ++ String.fromFloat (area.y + area.height / 2) ++ ")")
+                    ]
+                    [ Svg.text cfg.label ]
+    in
+    Svg.g [] (axisLine :: labelElement :: tickElements)
+
+
+renderYTick : AxisConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Float -> Float -> Svg msg
+renderYTick cfg area scale xPos value =
+    let
+        yPos =
+            Scale.apply scale value
+
+        svgY =
+            area.y + area.height - (yPos - scale.rangeMin)
+
+        tickEnd =
+            case cfg.position of
+                Left -> xPos - cfg.tickLength
+                Right -> xPos + cfg.tickLength
+                _ -> xPos - cfg.tickLength
+
+        textX =
+            case cfg.position of
+                Left -> xPos - cfg.tickLength - 4
+                Right -> xPos + cfg.tickLength + 4
+                _ -> xPos - cfg.tickLength - 4
+
+        anchor =
+            case cfg.position of
+                Left -> "end"
+                Right -> "start"
+                _ -> "end"
+    in
+    Svg.g []
+        [ Svg.line
+            [ SvgAttr.x1 (String.fromFloat xPos)
+            , SvgAttr.y1 (String.fromFloat svgY)
+            , SvgAttr.x2 (String.fromFloat tickEnd)
+            , SvgAttr.y2 (String.fromFloat svgY)
+            , SvgAttr.stroke (Theme.toCssString cfg.tickColor)
+            , SvgAttr.strokeWidth (String.fromFloat cfg.lineWidth)
+            ]
+            []
+        , Svg.text_
+            [ SvgAttr.x (String.fromFloat textX)
+            , SvgAttr.y (String.fromFloat (svgY + 4))
+            , SvgAttr.textAnchor anchor
+            , SvgAttr.fill (Theme.toCssString cfg.labelColor)
+            , SvgAttr.fontSize (String.fromFloat cfg.labelSize)
+            ]
+            [ Svg.text (cfg.tickFormat value) ]
+        ]
+
+
+{-| Render horizontal grid lines across the plot area, one per Y tick value. -}
+renderXGrid : GridConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Int -> Svg msg
+renderXGrid cfg area scale tickCount =
+    let
+        tickVals =
+            Scale.ticks scale tickCount
+
+        dashAttr =
+            if cfg.dashed then
+                "4,4"
+            else
+                "none"
+    in
+    Svg.g [] (List.map (renderHGridLine cfg area scale dashAttr) tickVals)
+
+
+renderHGridLine : GridConfig -> Coord.PlotArea -> Scale.ContinuousScale -> String -> Float -> Svg msg
+renderHGridLine cfg area scale dashAttr value =
+    let
+        yPos =
+            Scale.apply scale value
+
+        svgY =
+            area.y + area.height - (yPos - scale.rangeMin)
+    in
+    Svg.line
+        [ SvgAttr.x1 (String.fromFloat area.x)
+        , SvgAttr.y1 (String.fromFloat svgY)
+        , SvgAttr.x2 (String.fromFloat (area.x + area.width))
+        , SvgAttr.y2 (String.fromFloat svgY)
+        , SvgAttr.stroke (Theme.toCssString cfg.color)
+        , SvgAttr.strokeWidth (String.fromFloat cfg.width)
+        , SvgAttr.opacity (String.fromFloat cfg.opacity)
+        , SvgAttr.strokeDasharray dashAttr
+        ]
+        []
+
+
+{-| Render vertical grid lines across the plot area, one per X tick value. -}
+renderYGrid : GridConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Int -> Svg msg
+renderYGrid cfg area scale tickCount =
+    let
+        tickVals =
+            Scale.ticks scale tickCount
+    in
+    Svg.g [] (List.map (renderVGridLine cfg area scale) tickVals)
+
+
+renderVGridLine : GridConfig -> Coord.PlotArea -> Scale.ContinuousScale -> Float -> Svg msg
+renderVGridLine cfg area scale value =
+    let
+        xPos =
+            Scale.apply scale value
+    in
+    Svg.line
+        [ SvgAttr.x1 (String.fromFloat xPos)
+        , SvgAttr.y1 (String.fromFloat area.y)
+        , SvgAttr.x2 (String.fromFloat xPos)
+        , SvgAttr.y2 (String.fromFloat (area.y + area.height))
+        , SvgAttr.stroke (Theme.toCssString cfg.color)
+        , SvgAttr.strokeWidth (String.fromFloat cfg.width)
+        , SvgAttr.opacity (String.fromFloat cfg.opacity)
+        ]
+        []

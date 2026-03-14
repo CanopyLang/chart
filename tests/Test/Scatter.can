@@ -1,0 +1,469 @@
+module Test.Scatter exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Scatter as Scatter
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Scatter"
+        [ shapeTests
+        , simpleScatterSeriesTests
+        , scatterSeriesTests
+        , renderScatterTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "Scatter.Series constructor" <| \_ ->
+            let
+                s =
+                    Scatter.Series
+                        sampleData
+                        .xVal
+                        .yVal
+                        5.0
+                        (Theme.Hex "#000")
+                        Scatter.Circle
+                        "TestScatter"
+            in
+            Expect.equal s.label "TestScatter"
+        ]
+
+
+type alias Point =
+    { xVal : Float
+    , yVal : Float
+    }
+
+
+sampleData : List Point
+sampleData =
+    [ { xVal = 1, yVal = 2 }
+    , { xVal = 3, yVal = 7 }
+    , { xVal = 5, yVal = 4 }
+    , { xVal = 8, yVal = 9 }
+    , { xVal = 10, yVal = 6 }
+    ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+testXScale : Scale.ContinuousScale
+testXScale =
+    { domainMin = 0, domainMax = 10, rangeMin = 50, rangeMax = 550 }
+
+
+testYScale : Scale.ContinuousScale
+testYScale =
+    { domainMin = 0, domainMax = 10, rangeMin = 20, rangeMax = 380 }
+
+
+shapeTests : Test
+shapeTests =
+    describe "Shape"
+        [ test "Circle is a valid shape" <| \_ ->
+            case Scatter.Circle of
+                Scatter.Circle ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Circle"
+        , test "Square is a valid shape" <| \_ ->
+            case Scatter.Square of
+                Scatter.Square ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Square"
+        , test "Diamond is a valid shape" <| \_ ->
+            case Scatter.Diamond of
+                Scatter.Diamond ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Diamond"
+        , test "Triangle is a valid shape" <| \_ ->
+            case Scatter.Triangle of
+                Scatter.Triangle ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Triangle"
+        ]
+
+
+simpleScatterSeriesTests : Test
+simpleScatterSeriesTests =
+    describe "simpleScatterSeries"
+        [ test "Point constructor works" <| \_ ->
+            let
+                p = Point 7.0 8.0
+            in
+            Expect.within (Expect.Absolute 0.01) p.yVal 8.0
+        , test "uses provided data" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 5
+        , test "default size is 5" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.size 5
+        , test "default color is blue hex" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "#3498db"
+        , test "default shape is Circle" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            case s.shape of
+                Scatter.Circle ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Circle"
+        , test "default label is Series" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal s.label "Series"
+        , test "x accessor works" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            s.x { xVal = 42.0, yVal = 0 }
+                |> Expect.within (Expect.Absolute 0.01) 42.0
+        , test "y accessor works" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            s.y { xVal = 0, yVal = 99.0 }
+                |> Expect.within (Expect.Absolute 0.01) 99.0
+        , test "empty data is handled" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 0
+        ]
+
+
+scatterSeriesTests : Test
+scatterSeriesTests =
+    describe "scatterSeries"
+        [ test "preserves custom size" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 10
+                        , color = Theme.Hex "#ff0000"
+                        , shape = Scatter.Square
+                        , label = "Big Points"
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.size 10
+        , test "preserves Square shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#ff0000"
+                        , shape = Scatter.Square
+                        , label = "Squares"
+                        }
+            in
+            case s.shape of
+                Scatter.Square ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Square"
+        , test "preserves Diamond shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#00ff00"
+                        , shape = Scatter.Diamond
+                        , label = "Diamonds"
+                        }
+            in
+            case s.shape of
+                Scatter.Diamond ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Diamond"
+        , test "preserves Triangle shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#0000ff"
+                        , shape = Scatter.Triangle
+                        , label = "Triangles"
+                        }
+            in
+            case s.shape of
+                Scatter.Triangle ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Triangle"
+        , test "preserves custom label" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#000"
+                        , shape = Scatter.Circle
+                        , label = "Custom Label"
+                        }
+            in
+            Expect.equal s.label "Custom Label"
+        , test "preserves Named color" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Named "steelblue"
+                        , shape = Scatter.Circle
+                        , label = "Named"
+                        }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "steelblue"
+        ]
+
+
+renderScatterTests : Test
+renderScatterTests =
+    describe "renderScatter"
+        [ test "does not crash with sample data" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with empty data" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with single point" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = [ { xVal = 5, yVal = 5 } ]
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with Square shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#ff0000"
+                        , shape = Scatter.Square
+                        , label = "Squares"
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with Diamond shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#00ff00"
+                        , shape = Scatter.Diamond
+                        , label = "Diamonds"
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with Triangle shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 5
+                        , color = Theme.Hex "#0000ff"
+                        , shape = Scatter.Triangle
+                        , label = "Triangles"
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with large size" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , size = 50
+                        , color = Theme.Hex "#000000"
+                        , shape = Scatter.Circle
+                        , label = "Big"
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with zero-range scale" <| \_ ->
+            let
+                flatScale =
+                    { domainMin = 5, domainMax = 5, rangeMin = 0, rangeMax = 500 }
+
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = [ { xVal = 5, yVal = 5 } ]
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea flatScale flatScale
+            in
+            Expect.pass
+        , test "does not crash with negative coordinates" <| \_ ->
+            let
+                negScale =
+                    { domainMin = -100, domainMax = 100, rangeMin = 0, rangeMax = 500 }
+
+                negData =
+                    [ { xVal = -50, yVal = -75 }
+                    , { xVal = 0, yVal = 0 }
+                    , { xVal = 50, yVal = 75 }
+                    ]
+
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = negData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Scatter.renderScatter s testArea negScale negScale
+            in
+            Expect.pass
+        ]

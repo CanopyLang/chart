@@ -1,0 +1,318 @@
+module Chart.Internal.Path exposing
+    ( Interpolation(..)
+    , pointsToPath
+    , areaPath
+    , arcPath
+    )
+
+{-| SVG path generation for line and area chart interpolation.
+
+Supports multiple interpolation methods: linear segments, step functions,
+and monotone cubic splines (Fritsch-Carlson algorithm).
+
+@docs Interpolation, pointsToPath, areaPath, arcPath
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+
+
+{-| Interpolation method for connecting data points in line and area charts. -}
+type Interpolation
+    = Linear
+    | MonotoneX
+    | StepBefore
+    | StepAfter
+
+
+{-| Build an SVG path 'd' attribute string from a list of (x, y) points.
+
+Returns an empty string for empty input lists.
+-}
+pointsToPath : Interpolation -> List ( Float, Float ) -> String
+pointsToPath interp points =
+    case points of
+        [] ->
+            ""
+
+        first :: rest ->
+            case interp of
+                Linear ->
+                    linearPath first rest
+
+                StepBefore ->
+                    stepBeforePath first rest
+
+                StepAfter ->
+                    stepAfterPath first rest
+
+                MonotoneX ->
+                    monotonePath first rest
+
+
+{-| Build an SVG path for a filled area.
+    Takes a top line and a bottom Y for each X position.
+    The path goes forward along the top, then backward along the bottom.
+-}
+areaPath : Interpolation -> List ( Float, Float ) -> List ( Float, Float ) -> String
+areaPath interp topPoints bottomPoints =
+    case topPoints of
+        [] ->
+            ""
+
+        first :: _ ->
+            let
+                topPath =
+                    pointsToPath interp topPoints
+
+                reversedBottom =
+                    List.reverse bottomPoints
+
+                bottomPath =
+                    case reversedBottom of
+                        [] ->
+                            ""
+
+                        bFirst :: bRest ->
+                            lineToPoints bFirst bRest
+            in
+            topPath ++ " " ++ bottomPath ++ " Z"
+
+
+{-| Generate an SVG arc path segment for pie/donut chart slices. -}
+arcPath :
+    { cx : Float
+    , cy : Float
+    , innerRadius : Float
+    , outerRadius : Float
+    , startAngle : Float
+    , endAngle : Float
+    }
+    -> String
+arcPath cfg =
+    let
+        sa = cfg.startAngle
+        ea = cfg.endAngle
+        diff = ea - sa
+        largeArc =
+            if diff > pi then "1" else "0"
+
+        ox1 = cfg.cx + cfg.outerRadius * cos sa
+        oy1 = cfg.cy + cfg.outerRadius * sin sa
+        ox2 = cfg.cx + cfg.outerRadius * cos ea
+        oy2 = cfg.cy + cfg.outerRadius * sin ea
+
+        or_ = String.fromFloat cfg.outerRadius
+    in
+    if cfg.innerRadius <= 0 then
+        String.join " "
+            [ "M", String.fromFloat cfg.cx, String.fromFloat cfg.cy
+            , "L", String.fromFloat ox1, String.fromFloat oy1
+            , "A", or_, or_, "0", largeArc, "1"
+            , String.fromFloat ox2, String.fromFloat oy2
+            , "Z"
+            ]
+    else
+        let
+            ix1 = cfg.cx + cfg.innerRadius * cos ea
+            iy1 = cfg.cy + cfg.innerRadius * sin ea
+            ix2 = cfg.cx + cfg.innerRadius * cos sa
+            iy2 = cfg.cy + cfg.innerRadius * sin sa
+            ir_ = String.fromFloat cfg.innerRadius
+        in
+        String.join " "
+            [ "M", String.fromFloat ox1, String.fromFloat oy1
+            , "A", or_, or_, "0", largeArc, "1"
+            , String.fromFloat ox2, String.fromFloat oy2
+            , "L", String.fromFloat ix1, String.fromFloat iy1
+            , "A", ir_, ir_, "0", largeArc, "0"
+            , String.fromFloat ix2, String.fromFloat iy2
+            , "Z"
+            ]
+
+
+linearPath : ( Float, Float ) -> List ( Float, Float ) -> String
+linearPath first rest =
+    moveTo first ++ lineToPoints first rest
+
+
+lineToPoints : ( Float, Float ) -> List ( Float, Float ) -> String
+lineToPoints start pts =
+    case pts of
+        [] ->
+            ""
+
+        p :: remaining ->
+            " L " ++ pointStr p ++ lineToPoints p remaining
+
+
+moveTo : ( Float, Float ) -> String
+moveTo p =
+    "M " ++ pointStr p
+
+
+pointStr : ( Float, Float ) -> String
+pointStr pt =
+    let
+        x = Tuple.first pt
+        y = Tuple.second pt
+    in
+    String.fromFloat x ++ " " ++ String.fromFloat y
+
+
+stepBeforePath : ( Float, Float ) -> List ( Float, Float ) -> String
+stepBeforePath first rest =
+    moveTo first ++ stepBeforeSegments first rest
+
+
+stepBeforeSegments : ( Float, Float ) -> List ( Float, Float ) -> String
+stepBeforeSegments prev pts =
+    case pts of
+        [] ->
+            ""
+
+        p :: remaining ->
+            let
+                px = Tuple.first prev
+                py = Tuple.second prev
+                cx = Tuple.first p
+                cy = Tuple.second p
+            in
+            " L " ++ String.fromFloat px ++ " " ++ String.fromFloat cy
+                ++ " L " ++ pointStr p
+                ++ stepBeforeSegments p remaining
+
+
+stepAfterPath : ( Float, Float ) -> List ( Float, Float ) -> String
+stepAfterPath first rest =
+    moveTo first ++ stepAfterSegments first rest
+
+
+stepAfterSegments : ( Float, Float ) -> List ( Float, Float ) -> String
+stepAfterSegments prev pts =
+    case pts of
+        [] ->
+            ""
+
+        p :: remaining ->
+            let
+                px = Tuple.first prev
+                py = Tuple.second prev
+                cx = Tuple.first p
+                cy = Tuple.second p
+            in
+            " L " ++ String.fromFloat cx ++ " " ++ String.fromFloat py
+                ++ " L " ++ pointStr p
+                ++ stepAfterSegments p remaining
+
+
+monotonePath : ( Float, Float ) -> List ( Float, Float ) -> String
+monotonePath first rest =
+    let
+        allPoints =
+            first :: rest
+
+        tangents =
+            computeTangents allPoints
+    in
+    moveTo first ++ monotoneSegments allPoints tangents 0
+
+
+monotoneSegments : List ( Float, Float ) -> List Float -> Int -> String
+monotoneSegments pts tangents idx =
+    case pts of
+        [] ->
+            ""
+
+        _ :: [] ->
+            ""
+
+        p0 :: p1 :: remaining ->
+            let
+                x0 = Tuple.first p0
+                y0 = Tuple.second p0
+                x1 = Tuple.first p1
+                y1 = Tuple.second p1
+                t0 = getAt idx tangents 0
+                t1 = getAt (idx + 1) tangents 0
+                dx = (x1 - x0) / 3
+            in
+            " C " ++ String.fromFloat (x0 + dx) ++ " " ++ String.fromFloat (y0 + dx * t0)
+                ++ ", " ++ String.fromFloat (x1 - dx) ++ " " ++ String.fromFloat (y1 - dx * t1)
+                ++ ", " ++ pointStr p1
+                ++ monotoneSegments (p1 :: remaining) tangents (idx + 1)
+
+
+computeTangents : List ( Float, Float ) -> List Float
+computeTangents points =
+    case points of
+        [] ->
+            []
+
+        _ :: [] ->
+            [ 0 ]
+
+        p0 :: p1 :: [] ->
+            let
+                s = slope p0 p1
+            in
+            [ s, s ]
+
+        _ ->
+            computeTangentsHelper points []
+
+
+computeTangentsHelper : List ( Float, Float ) -> List Float -> List Float
+computeTangentsHelper pts acc =
+    case pts of
+        [] ->
+            List.reverse acc
+
+        _ :: [] ->
+            List.reverse acc
+
+        p0 :: p1 :: [] ->
+            let
+                s = slope p0 p1
+                prev = getAt 0 acc 0
+                m = (prev + s) / 2
+            in
+            List.reverse (s :: m :: acc)
+
+        p0 :: p1 :: p2 :: rest ->
+            let
+                s0 = slope p0 p1
+                s1 = slope p1 p2
+            in
+            case acc of
+                [] ->
+                    computeTangentsHelper (p1 :: p2 :: rest) (((s0 + s1) / 2) :: s0 :: acc)
+
+                _ ->
+                    computeTangentsHelper (p1 :: p2 :: rest) (((s0 + s1) / 2) :: acc)
+
+
+slope : ( Float, Float ) -> ( Float, Float ) -> Float
+slope p0 p1 =
+    let
+        dx = Tuple.first p1 - Tuple.first p0
+    in
+    if dx == 0 then
+        0
+    else
+        (Tuple.second p1 - Tuple.second p0) / dx
+
+
+getAt : Int -> List Float -> Float -> Float
+getAt idx list default =
+    case list of
+        [] ->
+            default
+
+        x :: rest ->
+            if idx <= 0 then
+                x
+            else
+                getAt (idx - 1) rest default

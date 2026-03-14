@@ -1,0 +1,186 @@
+module Chart.Interaction exposing
+    ( BrushDirection(..)
+    , BrushConfig
+    , defaultBrushConfig
+    , renderBrushOverlay
+    , nearestPoint
+    , hoverOverlay
+    , clickOverlay
+    )
+
+{-| Chart interaction primitives: brush selection and nearest-point finding.
+
+Provides brush selection overlays for zooming into data ranges, and
+utilities for finding the nearest data point to a given position.
+
+@docs BrushDirection, BrushConfig, defaultBrushConfig
+@docs renderBrushOverlay, nearestPoint, hoverOverlay, clickOverlay
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Maybe exposing (Maybe(..))
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Svg.Events as SvgEvents
+import Json.Decode as Decode
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+
+
+{-| Direction constraint for brush selection. -}
+type BrushDirection
+    = BrushX
+    | BrushY
+    | BrushXY
+
+
+{-| Configuration for a brush selection overlay. -}
+type alias BrushConfig =
+    { direction : BrushDirection
+    , color : Theme.Color
+    , opacity : Float
+    }
+
+
+{-| Default brush configuration: horizontal selection with a blue overlay. -}
+defaultBrushConfig : BrushConfig
+defaultBrushConfig =
+    { direction = BrushX
+    , color = Theme.Hex "#3498db"
+    , opacity = 0.15
+    }
+
+
+{-| Render a brush selection overlay rectangle.
+
+Takes the brush bounds in SVG coordinates (x0, y0 to x1, y1).
+Clips the overlay to the plot area boundaries.
+-}
+renderBrushOverlay : BrushConfig -> Coord.PlotArea -> Float -> Float -> Float -> Float -> Svg msg
+renderBrushOverlay cfg area x0 y0 x1 y1 =
+    let
+        clampX = Coord.clamp area.x (area.x + area.width)
+        clampY = Coord.clamp area.y (area.y + area.height)
+
+        bx0 =
+            case cfg.direction of
+                BrushY -> area.x
+                _ -> clampX (min x0 x1)
+
+        bx1 =
+            case cfg.direction of
+                BrushY -> area.x + area.width
+                _ -> clampX (max x0 x1)
+
+        by0 =
+            case cfg.direction of
+                BrushX -> area.y
+                _ -> clampY (min y0 y1)
+
+        by1 =
+            case cfg.direction of
+                BrushX -> area.y + area.height
+                _ -> clampY (max y0 y1)
+    in
+    Svg.rect
+        [ SvgAttr.x (String.fromFloat bx0)
+        , SvgAttr.y (String.fromFloat by0)
+        , SvgAttr.width (String.fromFloat (bx1 - bx0))
+        , SvgAttr.height (String.fromFloat (by1 - by0))
+        , SvgAttr.fill (Theme.toCssString cfg.color)
+        , SvgAttr.opacity (String.fromFloat cfg.opacity)
+        ]
+        []
+
+
+{-| Find the nearest point to a target (tx, ty) from a list of (x, y) points.
+
+Returns Nothing for an empty list, or Just the nearest point
+based on Euclidean distance.
+-}
+nearestPoint : Float -> Float -> List ( Float, Float ) -> Maybe ( Float, Float )
+nearestPoint tx ty points =
+    case points of
+        [] ->
+            Nothing
+
+        first :: rest ->
+            Just (findNearest tx ty first (distSq tx ty first) rest)
+
+
+findNearest : Float -> Float -> ( Float, Float ) -> Float -> List ( Float, Float ) -> ( Float, Float )
+findNearest tx ty best bestDist pts =
+    case pts of
+        [] ->
+            best
+
+        p :: rest ->
+            let
+                d =
+                    distSq tx ty p
+            in
+            if d < bestDist then
+                findNearest tx ty p d rest
+            else
+                findNearest tx ty best bestDist rest
+
+
+distSq : Float -> Float -> ( Float, Float ) -> Float
+distSq tx ty pt =
+    let
+        dx =
+            Tuple.first pt - tx
+
+        dy =
+            Tuple.second pt - ty
+    in
+    dx * dx + dy * dy
+
+
+{-| Render a transparent overlay rectangle covering the plot area that
+decodes mouse position from mousemove events and produces messages.
+
+Use this to implement hover tooltips: the msg function receives SVG-space
+X and Y coordinates of the mouse pointer.
+-}
+hoverOverlay : Coord.PlotArea -> (Float -> Float -> msg) -> Svg msg
+hoverOverlay area toMsg =
+    Svg.rect
+        [ SvgAttr.x (String.fromFloat area.x)
+        , SvgAttr.y (String.fromFloat area.y)
+        , SvgAttr.width (String.fromFloat area.width)
+        , SvgAttr.height (String.fromFloat area.height)
+        , SvgAttr.fill "transparent"
+        , SvgAttr.style "cursor: crosshair"
+        , SvgEvents.on "mousemove" (decodeMousePosition toMsg)
+        ]
+        []
+
+
+{-| Render a transparent overlay rectangle covering the plot area that
+decodes mouse position from click events and produces messages.
+
+Use this to implement click-to-select-point interactions.
+-}
+clickOverlay : Coord.PlotArea -> (Float -> Float -> msg) -> Svg msg
+clickOverlay area toMsg =
+    Svg.rect
+        [ SvgAttr.x (String.fromFloat area.x)
+        , SvgAttr.y (String.fromFloat area.y)
+        , SvgAttr.width (String.fromFloat area.width)
+        , SvgAttr.height (String.fromFloat area.height)
+        , SvgAttr.fill "transparent"
+        , SvgAttr.style "cursor: pointer"
+        , SvgEvents.on "click" (decodeMousePosition toMsg)
+        ]
+        []
+
+
+decodeMousePosition : (Float -> Float -> msg) -> Decode.Decoder msg
+decodeMousePosition toMsg =
+    Decode.map2 toMsg
+        (Decode.field "offsetX" Decode.float)
+        (Decode.field "offsetY" Decode.float)

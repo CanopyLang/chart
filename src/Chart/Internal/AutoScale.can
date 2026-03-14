@@ -1,0 +1,98 @@
+module Chart.Internal.AutoScale exposing
+    ( autoLinearScales
+    , autoBandScale
+    , autoPlotArea
+    , extractContinuous
+    )
+
+{-| Auto-derive scales and plot areas from data for the high-level Chart.Easy API.
+
+Eliminates the manual wiring of scales, domains, and ranges that the low-level
+API requires, by extracting data extents and computing nice-rounded scales automatically.
+
+@docs autoLinearScales, autoBandScale, autoPlotArea, extractContinuous
+
+-}
+
+import Basics exposing (..)
+import List
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+
+
+{-| Compute a PlotArea from chart dimensions and padding. -}
+autoPlotArea :
+    { width : Float, height : Float, padding : { top : Float, right : Float, bottom : Float, left : Float } }
+    -> Coord.PlotArea
+autoPlotArea cfg =
+    Coord.fromConfig
+        { chartWidth = cfg.width
+        , chartHeight = cfg.height
+        , padding = cfg.padding
+        }
+
+
+{-| Derive linear X and Y scales from data, auto-fitting domain to the data extents.
+
+The X scale maps to the horizontal pixel range of the plot area.
+The Y scale maps to the vertical pixel range (inverted for SVG coordinates).
+When includeZero is True, the Y domain always includes zero.
+-}
+autoLinearScales :
+    { data : List data, x : data -> Float, y : data -> Float
+    , area : Coord.PlotArea, includeZero : Bool }
+    -> { xScale : Scale.ContinuousScale, yScale : Scale.ContinuousScale }
+autoLinearScales cfg =
+    let
+        xValues =
+            List.map cfg.x cfg.data
+
+        yValues =
+            List.map cfg.y cfg.data
+
+        xScaleRaw =
+            Scale.linearAuto xValues cfg.area.x (cfg.area.x + cfg.area.width) False
+
+        yScaleRaw =
+            Scale.linearAuto yValues (cfg.area.y + cfg.area.height) cfg.area.y cfg.includeZero
+    in
+    { xScale = extractContinuous xScaleRaw
+    , yScale = extractContinuous yScaleRaw
+    }
+
+
+{-| Derive a band scale for categorical data, spanning the plot area width. -}
+autoBandScale :
+    { categories : List String, area : Coord.PlotArea }
+    -> Scale.BandScale
+autoBandScale cfg =
+    let
+        scaleRaw =
+            Scale.band cfg.categories cfg.area.x (cfg.area.x + cfg.area.width) 0.1 0.05
+    in
+    extractBand scaleRaw
+
+
+{-| Extract a ContinuousScale from a Scale union type.
+
+Falls back to a zero-centered unit scale if the Scale is a Band (which should not
+happen when used correctly via autoLinearScales).
+-}
+extractContinuous : Scale.Scale -> Scale.ContinuousScale
+extractContinuous scale =
+    case scale of
+        Scale.Continuous cs ->
+            cs
+
+        Scale.Band _ ->
+            { domainMin = 0, domainMax = 1, rangeMin = 0, rangeMax = 1 }
+
+
+extractBand : Scale.Scale -> Scale.BandScale
+extractBand scale =
+    case scale of
+        Scale.Band bs ->
+            bs
+
+        Scale.Continuous _ ->
+            { domain = [], rangeMin = 0, rangeMax = 1, paddingInner = 0.1, paddingOuter = 0.05 }

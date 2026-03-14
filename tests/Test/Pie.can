@@ -1,0 +1,686 @@
+module Test.Pie exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Pie as Pie
+import Chart.Theme as Theme
+
+
+main : Test
+main =
+    describe "Chart.Pie"
+        [ simplePieConfigTests
+        , pieConfigTests
+        , computeSlicesTests
+        , renderPieTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "Pie.Config constructor" <| \_ ->
+            let
+                cfg =
+                    Pie.Config
+                        sampleData
+                        .amount
+                        .name
+                        (\_ -> Theme.Hex "#000")
+                        0.0
+                        100.0
+                        0.02
+                        0.0
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.outerRadius 100
+        , test "Pie.Slice constructor" <| \_ ->
+            let
+                s =
+                    Pie.Slice
+                        { name = "A", amount = 30 }
+                        30.0
+                        0.3
+                        0.0
+                        1.0
+                        (Theme.Hex "#abc")
+                        "A"
+            in
+            Expect.equal s.label "A"
+        ]
+
+
+type alias Segment =
+    { name : String
+    , amount : Float
+    }
+
+
+sampleData : List Segment
+sampleData =
+    [ { name = "A", amount = 30 }
+    , { name = "B", amount = 50 }
+    , { name = "C", amount = 20 }
+    ]
+
+
+simplePieConfigTests : Test
+simplePieConfigTests =
+    describe "simplePieConfig"
+        [ test "Segment constructor works" <| \_ ->
+            let
+                s = Segment "Test" 42.0
+            in
+            Expect.equal s.name "Test"
+        , test "uses provided data" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            List.length cfg.data
+                |> Expect.equal 3
+        , test "default innerRadius is 0 (pie, not donut)" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.innerRadius 0
+        , test "default outerRadius is 100" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.outerRadius 100
+        , test "default padAngle is 0.02" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            Expect.within (Expect.Absolute 0.001) cfg.padAngle 0.02
+        , test "default startAngle is 0" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.startAngle 0
+        , test "label accessor works" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            cfg.label { name = "Test", amount = 10 }
+                |> Expect.equal "Test"
+        , test "value accessor works" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+            in
+            cfg.value { name = "Test", amount = 42 }
+                |> Expect.within (Expect.Absolute 0.01) 42
+        ]
+
+
+pieConfigTests : Test
+pieConfigTests =
+    describe "pieConfig"
+        [ test "preserves custom innerRadius for donut chart" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#000"
+                        , innerRadius = 40
+                        , outerRadius = 100
+                        , padAngle = 0.05
+                        , startAngle = 0
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.innerRadius 40
+        , test "preserves custom outerRadius" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#000"
+                        , innerRadius = 0
+                        , outerRadius = 200
+                        , padAngle = 0
+                        , startAngle = 0
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.outerRadius 200
+        , test "preserves custom startAngle" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#000"
+                        , innerRadius = 0
+                        , outerRadius = 100
+                        , padAngle = 0
+                        , startAngle = pi / 2
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.startAngle (pi / 2)
+        , test "preserves zero padAngle" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#000"
+                        , innerRadius = 0
+                        , outerRadius = 100
+                        , padAngle = 0
+                        , startAngle = 0
+                        }
+            in
+            Expect.within (Expect.Absolute 0.001) cfg.padAngle 0
+        ]
+
+
+computeSlicesTests : Test
+computeSlicesTests =
+    describe "computeSlices"
+        [ test "number of slices matches data length" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 3
+        , test "percentages sum to approximately 1" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+
+                totalPct =
+                    List.foldl (\s acc -> acc + s.percentage) 0 slices
+            in
+            Expect.within (Expect.Absolute 0.01) totalPct 1.0
+        , test "slice values match input data" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+
+                totalVal =
+                    List.foldl (\s acc -> acc + s.value) 0 slices
+            in
+            Expect.within (Expect.Absolute 0.01) totalVal 100
+        , test "slice labels match input data" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+
+                labels =
+                    List.map .label slices
+            in
+            Expect.equal labels [ "A", "B", "C" ]
+        , test "first slice starts at startAngle" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#000"
+                        , innerRadius = 0
+                        , outerRadius = 100
+                        , padAngle = 0
+                        , startAngle = 1.0
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            case slices of
+                first :: _ ->
+                    Expect.within (Expect.Absolute 0.01) first.startAngle 1.0
+
+                [] ->
+                    Expect.fail "Expected at least one slice"
+        , test "slices are contiguous (next starts where previous ends plus padAngle)" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            case slices of
+                s1 :: s2 :: _ ->
+                    Expect.within (Expect.Absolute 0.001) (s1.endAngle + cfg.padAngle) s2.startAngle
+
+                _ ->
+                    Expect.fail "Expected at least two slices"
+        , test "empty data produces empty slices" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = []
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 0
+        , test "single item gets full angle" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = [ { name = "Only", amount = 100 } ]
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#000"
+                        , innerRadius = 0
+                        , outerRadius = 100
+                        , padAngle = 0
+                        , startAngle = 0
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            case slices of
+                s :: _ ->
+                    Expect.within (Expect.Absolute 0.01) s.percentage 1.0
+
+                [] ->
+                    Expect.fail "Expected one slice"
+        , test "equal values produce equal percentages" <| \_ ->
+            let
+                equalData =
+                    [ { name = "A", amount = 25 }
+                    , { name = "B", amount = 25 }
+                    , { name = "C", amount = 25 }
+                    , { name = "D", amount = 25 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = equalData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            case slices of
+                s :: _ ->
+                    Expect.within (Expect.Absolute 0.01) s.percentage 0.25
+
+                [] ->
+                    Expect.fail "Expected slices"
+        , test "zero total does not crash (safeguarded)" <| \_ ->
+            let
+                zeroData =
+                    [ { name = "X", amount = 0 }
+                    , { name = "Y", amount = 0 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = zeroData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 2
+        , test "negative total uses safeTotal of 1" <| \_ ->
+            let
+                negData =
+                    [ { name = "X", amount = -10 }
+                    , { name = "Y", amount = -5 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = negData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 2
+        , test "renderPie with zero-value data" <| \_ ->
+            let
+                zeroData =
+                    [ { name = "X", amount = 0 }
+                    , { name = "Y", amount = 0 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = zeroData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                _ =
+                    Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        ]
+
+
+renderPieTests : Test
+renderPieTests =
+    describe "renderPie"
+        [ test "does not crash with sample data" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                _ =
+                    Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "does not crash with empty data" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = []
+                        , value = .amount
+                        , label = .name
+                        }
+
+                _ =
+                    Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "does not crash with single slice" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = [ { name = "Only", amount = 100 } ]
+                        , value = .amount
+                        , label = .name
+                        }
+
+                _ =
+                    Pie.renderPie cfg 300 300
+            in
+            Expect.pass
+        , test "donut chart does not crash" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#3498db"
+                        , innerRadius = 50
+                        , outerRadius = 100
+                        , padAngle = 0.02
+                        , startAngle = 0
+                        }
+
+                _ =
+                    Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "does not crash at origin (0, 0)" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                _ =
+                    Pie.renderPie cfg 0 0
+            in
+            Expect.pass
+        , test "many slices does not crash" <| \_ ->
+            let
+                manyData =
+                    [ { name = "A", amount = 10 }
+                    , { name = "B", amount = 20 }
+                    , { name = "C", amount = 15 }
+                    , { name = "D", amount = 25 }
+                    , { name = "E", amount = 5 }
+                    , { name = "F", amount = 30 }
+                    , { name = "G", amount = 8 }
+                    , { name = "H", amount = 12 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = manyData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                _ =
+                    Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "donut with large arc does not crash" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = [ { name = "Big", amount = 90 }, { name = "Small", amount = 10 } ]
+                        , value = .amount
+                        , label = .name
+                        , colorFn = \_ -> Theme.Hex "#3498db"
+                        , innerRadius = 30
+                        , outerRadius = 80
+                        , padAngle = 0.01
+                        , startAngle = 0
+                        }
+
+                _ =
+                    Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "simplePieConfig default colorFn returns different colors for different indices" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                c0 = Theme.toCssString (cfg.colorFn 0)
+                c1 = Theme.toCssString (cfg.colorFn 1)
+                c2 = Theme.toCssString (cfg.colorFn 2)
+            in
+            Expect.true "colors should be different"
+                (c0 /= c1 && c1 /= c2)
+        , test "simplePieConfig default colorFn wraps around" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                c0 = Theme.toCssString (cfg.colorFn 0)
+                c6 = Theme.toCssString (cfg.colorFn 6)
+            in
+            Expect.equal c0 c6
+        , test "simplePieConfig default colorFn index 5" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                c5 = Theme.toCssString (cfg.colorFn 5)
+            in
+            Expect.equal c5 "#1abc9c"
+        , test "simplePieConfig default colorFn index 3" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                c3 = Theme.toCssString (cfg.colorFn 3)
+            in
+            Expect.equal c3 "#f39c12"
+        , test "simplePieConfig default colorFn index 4" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                c4 = Theme.toCssString (cfg.colorFn 4)
+            in
+            Expect.equal c4 "#9b59b6"
+        , test "defaultColorFn directly covers all indices" <| \_ ->
+            let
+                c0 = Theme.toCssString (Pie.defaultColorFn 0)
+                c1 = Theme.toCssString (Pie.defaultColorFn 1)
+                c2 = Theme.toCssString (Pie.defaultColorFn 2)
+                c3 = Theme.toCssString (Pie.defaultColorFn 3)
+                c4 = Theme.toCssString (Pie.defaultColorFn 4)
+                c5 = Theme.toCssString (Pie.defaultColorFn 5)
+            in
+            Expect.equal
+                [ c0, c1, c2, c3, c4, c5 ]
+                [ "#3498db", "#e74c3c", "#2ecc71", "#f39c12", "#9b59b6", "#1abc9c" ]
+        , test "renderPie with 6 slices covers all default colors" <| \_ ->
+            let
+                sixData =
+                    [ { name = "A", amount = 10 }
+                    , { name = "B", amount = 20 }
+                    , { name = "C", amount = 15 }
+                    , { name = "D", amount = 25 }
+                    , { name = "E", amount = 5 }
+                    , { name = "F", amount = 30 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sixData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 6
+        , test "computeSlices assigns correct color for each index" <| \_ ->
+            let
+                sixData =
+                    [ { name = "A", amount = 10 }
+                    , { name = "B", amount = 20 }
+                    , { name = "C", amount = 15 }
+                    , { name = "D", amount = 25 }
+                    , { name = "E", amount = 5 }
+                    , { name = "F", amount = 30 }
+                    ]
+
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sixData
+                        , value = .amount
+                        , label = .name
+                        }
+
+                slices =
+                    Pie.computeSlices cfg
+
+                colors =
+                    List.map (\s -> Theme.toCssString s.color) slices
+            in
+            Expect.equal colors
+                [ "#3498db", "#e74c3c", "#2ecc71", "#f39c12", "#9b59b6", "#1abc9c" ]
+        ]

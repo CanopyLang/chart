@@ -1,0 +1,495 @@
+module Test.Area exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Area as Area
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Path as Path
+
+
+main : Test
+main =
+    describe "Chart.Area"
+        [ simpleAreaSeriesTests
+        , areaSeriesTests
+        , renderAreaTests
+        , constructorTests
+        , stackedAreaTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "Area.Series constructor" <| \_ ->
+            let
+                s =
+                    Area.Series
+                        sampleData
+                        .xVal
+                        .yVal
+                        (Theme.Hex "#abc")
+                        0.5
+                        "TestSeries"
+                        Path.Linear
+                        True
+                        2.0
+            in
+            Expect.equal s.label "TestSeries"
+        ]
+
+
+type alias Point =
+    { xVal : Float
+    , yVal : Float
+    }
+
+
+sampleData : List Point
+sampleData =
+    [ { xVal = 0, yVal = 10 }
+    , { xVal = 1, yVal = 25 }
+    , { xVal = 2, yVal = 18 }
+    , { xVal = 3, yVal = 35 }
+    ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+testXScale : Scale.ContinuousScale
+testXScale =
+    { domainMin = 0, domainMax = 3, rangeMin = 50, rangeMax = 550 }
+
+
+testYScale : Scale.ContinuousScale
+testYScale =
+    { domainMin = 0, domainMax = 35, rangeMin = 20, rangeMax = 380 }
+
+
+simpleAreaSeriesTests : Test
+simpleAreaSeriesTests =
+    describe "simpleAreaSeries"
+        [ test "Point constructor works" <| \_ ->
+            let
+                p = Point 3.0 4.0
+            in
+            Expect.within (Expect.Absolute 0.01) p.xVal 3.0
+        , test "uses provided data" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 4
+        , test "default color is blue hex" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "#3498db"
+        , test "default opacity is 0.3" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.opacity 0.3
+        , test "default interpolation is Linear" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            case s.interpolation of
+                Path.Linear ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Linear interpolation"
+        , test "default showLine is True" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal s.showLine True
+        , test "default lineWidth is 2" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.lineWidth 2
+        , test "default label is Series" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            Expect.equal s.label "Series"
+        , test "empty data produces empty series" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+            in
+            List.length s.data
+                |> Expect.equal 0
+        ]
+
+
+areaSeriesTests : Test
+areaSeriesTests =
+    describe "areaSeries"
+        [ test "preserves custom opacity" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Rgba 0 128 255 0.5
+                        , opacity = 0.7
+                        , label = "Revenue"
+                        , interpolation = Path.MonotoneX
+                        , showLine = False
+                        , lineWidth = 3
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.opacity 0.7
+        , test "preserves showLine False" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#ff0000"
+                        , opacity = 0.5
+                        , label = "Test"
+                        , interpolation = Path.Linear
+                        , showLine = False
+                        , lineWidth = 1
+                        }
+            in
+            Expect.equal s.showLine False
+        , test "preserves custom lineWidth" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#ff0000"
+                        , opacity = 0.5
+                        , label = "Test"
+                        , interpolation = Path.Linear
+                        , showLine = True
+                        , lineWidth = 5
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) s.lineWidth 5
+        , test "preserves RGBA color" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Rgba 100 200 50 0.8
+                        , opacity = 0.5
+                        , label = "RGBA"
+                        , interpolation = Path.Linear
+                        , showLine = True
+                        , lineWidth = 2
+                        }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "rgba(100,200,50,0.8)"
+        ]
+
+
+renderAreaTests : Test
+renderAreaTests =
+    describe "renderArea"
+        [ test "does not crash with sample data" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with empty data" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with single data point" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = [ { xVal = 1, yVal = 5 } ]
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with showLine False" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , opacity = 0.3
+                        , label = "NoLine"
+                        , interpolation = Path.Linear
+                        , showLine = False
+                        , lineWidth = 2
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with MonotoneX interpolation" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , opacity = 0.5
+                        , label = "Smooth"
+                        , interpolation = Path.MonotoneX
+                        , showLine = True
+                        , lineWidth = 2
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with StepBefore interpolation" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , opacity = 0.5
+                        , label = "Step"
+                        , interpolation = Path.StepBefore
+                        , showLine = True
+                        , lineWidth = 2
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with zero-range y scale" <| \_ ->
+            let
+                flatScale =
+                    { domainMin = 10, domainMax = 10, rangeMin = 20, rangeMax = 380 }
+
+                s =
+                    Area.simpleAreaSeries
+                        { data = [ { xVal = 0, yVal = 10 }, { xVal = 1, yVal = 10 } ]
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale flatScale
+            in
+            Expect.pass
+        , test "does not crash with negative values" <| \_ ->
+            let
+                negScale =
+                    { domainMin = -20, domainMax = 40, rangeMin = 20, rangeMax = 380 }
+
+                negData =
+                    [ { xVal = 0, yVal = -10 }
+                    , { xVal = 1, yVal = 20 }
+                    , { xVal = 2, yVal = -5 }
+                    ]
+
+                s =
+                    Area.simpleAreaSeries
+                        { data = negData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale negScale
+            in
+            Expect.pass
+        , test "does not crash with StepAfter interpolation" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        , color = Theme.Hex "#3498db"
+                        , opacity = 0.5
+                        , label = "StepAfter"
+                        , interpolation = Path.StepAfter
+                        , showLine = True
+                        , lineWidth = 2
+                        }
+
+                _ =
+                    Area.renderArea s testArea testXScale testYScale
+            in
+            Expect.pass
+        ]
+
+
+stackedAreaTests : Test
+stackedAreaTests =
+    describe "renderStackedAreas"
+        [ test "does not crash with two series" <| \_ ->
+            let
+                s1 =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                s2 =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = \p -> p.yVal * 0.5
+                        , color = Theme.Hex "#e74c3c"
+                        , opacity = 0.3
+                        , label = "Series 2"
+                        , interpolation = Path.Linear
+                        , showLine = True
+                        , lineWidth = 2
+                        }
+
+                _ =
+                    Area.renderStackedAreas [ s1, s2 ] testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with single series" <| \_ ->
+            let
+                s1 =
+                    Area.simpleAreaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderStackedAreas [ s1 ] testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with empty series list" <| \_ ->
+            let
+                _ =
+                    Area.renderStackedAreas [] testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with three stacked series" <| \_ ->
+            let
+                makeSeries label color yFn =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .xVal
+                        , y = yFn
+                        , color = color
+                        , opacity = 0.4
+                        , label = label
+                        , interpolation = Path.Linear
+                        , showLine = True
+                        , lineWidth = 1
+                        }
+
+                s1 = makeSeries "A" (Theme.Hex "#3498db") .yVal
+                s2 = makeSeries "B" (Theme.Hex "#e74c3c") (\p -> p.yVal * 0.5)
+                s3 = makeSeries "C" (Theme.Hex "#2ecc71") (\p -> p.yVal * 0.3)
+
+                _ =
+                    Area.renderStackedAreas [ s1, s2, s3 ] testArea testXScale testYScale
+            in
+            Expect.pass
+        , test "does not crash with empty data in series" <| \_ ->
+            let
+                s1 =
+                    Area.simpleAreaSeries
+                        { data = []
+                        , x = .xVal
+                        , y = .yVal
+                        }
+
+                _ =
+                    Area.renderStackedAreas [ s1 ] testArea testXScale testYScale
+            in
+            Expect.pass
+        ]

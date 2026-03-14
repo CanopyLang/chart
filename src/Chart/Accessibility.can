@@ -1,0 +1,80 @@
+module Chart.Accessibility exposing
+    ( chartLabel
+    , chartDescription
+    , renderDataTable
+    , srOnly
+    )
+
+{-| Accessibility utilities for charts.
+
+Provides ARIA labels for chart elements and a visually hidden data table
+fallback so screen reader users can access chart data in tabular form.
+
+@docs chartLabel, chartDescription, renderDataTable, srOnly
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Html exposing (Html)
+import Html.Attributes as HtmlAttr
+
+
+{-| Create an SVG title element for ARIA labeling of the chart. -}
+chartLabel : String -> Svg msg
+chartLabel label =
+    Svg.title [] [ Svg.text label ]
+
+
+{-| Create an SVG desc element providing a longer description for assistive technology. -}
+chartDescription : String -> Svg msg
+chartDescription desc =
+    Svg.desc [] [ Svg.text desc ]
+
+
+{-| Render a visually hidden HTML data table as a fallback for screen readers.
+
+The table is styled to be invisible to sighted users but fully accessible
+to assistive technology.
+-}
+renderDataTable : String -> List String -> List (List String) -> Html msg
+renderDataTable caption headers rows =
+    Html.div
+        [ HtmlAttr.style "position" "absolute"
+        , HtmlAttr.style "width" "1px"
+        , HtmlAttr.style "height" "1px"
+        , HtmlAttr.style "overflow" "hidden"
+        , HtmlAttr.style "clip" "rect(0,0,0,0)"
+        , HtmlAttr.style "white-space" "nowrap"
+        , HtmlAttr.style "border" "0"
+        ]
+        [ Html.table []
+            [ Html.caption [] [ Html.text caption ]
+            , Html.thead []
+                [ Html.tr []
+                    (List.map (\h -> Html.th [] [ Html.text h ]) headers)
+                ]
+            , Html.tbody []
+                (List.map renderRow rows)
+            ]
+        ]
+
+
+renderRow : List String -> Html msg
+renderRow cells =
+    Html.tr []
+        (List.map (\c -> Html.td [] [ Html.text c ]) cells)
+
+
+{-| Screen-reader-only CSS class attributes for hiding elements visually. -}
+srOnly : List (Html.Attribute msg)
+srOnly =
+    [ HtmlAttr.style "position" "absolute"
+    , HtmlAttr.style "width" "1px"
+    , HtmlAttr.style "height" "1px"
+    , HtmlAttr.style "overflow" "hidden"
+    , HtmlAttr.style "clip" "rect(0,0,0,0)"
+    ]

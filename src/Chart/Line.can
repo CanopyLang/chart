@@ -1,0 +1,156 @@
+module Chart.Line exposing
+    ( Series
+    , lineSeries
+    , simpleLineSeries
+    , renderLine
+    )
+
+{-| Line chart series for rendering continuous data as connected line segments.
+
+Supports multiple interpolation methods (linear, monotone, step) and
+optional data point dots on the line.
+
+@docs Series, lineSeries, simpleLineSeries, renderLine
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Path as Path
+
+
+{-| Configuration for a line series including data, accessors, and visual styling. -}
+type alias Series data =
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    , color : Theme.Color
+    , width : Float
+    , label : String
+    , interpolation : Path.Interpolation
+    , showDots : Bool
+    , dotRadius : Float
+    , dashed : List Float
+    }
+
+
+{-| Create a fully configured line series. -}
+lineSeries :
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    , color : Theme.Color
+    , width : Float
+    , label : String
+    , interpolation : Path.Interpolation
+    , showDots : Bool
+    , dotRadius : Float
+    , dashed : List Float
+    }
+    -> Series data
+lineSeries config =
+    config
+
+
+{-| Create a simple line series with default styling.
+    Uses linear interpolation, width 2, no dots, and the first palette color.
+-}
+simpleLineSeries :
+    { data : List data
+    , x : data -> Float
+    , y : data -> Float
+    }
+    -> Series data
+simpleLineSeries config =
+    { data = config.data
+    , x = config.x
+    , y = config.y
+    , color = Theme.Hex "#3498db"
+    , width = 2
+    , label = "Series"
+    , interpolation = Path.Linear
+    , showDots = False
+    , dotRadius = 3
+    , dashed = []
+    }
+
+
+{-| Render a line series into SVG within the given plot area and scales. -}
+renderLine : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> Svg msg
+renderLine series area xScale yScale =
+    let
+        points =
+            List.map (dataToPoint series area xScale yScale) series.data
+
+        pathD =
+            Path.pointsToPath series.interpolation points
+
+        dashStr =
+            dashArrayStr series.dashed
+
+        pathElement =
+            Svg.path
+                [ SvgAttr.d pathD
+                , SvgAttr.stroke (Theme.toCssString series.color)
+                , SvgAttr.strokeWidth (String.fromFloat series.width)
+                , SvgAttr.fill "none"
+                , SvgAttr.strokeDasharray dashStr
+                , SvgAttr.strokeLinejoin "round"
+                , SvgAttr.strokeLinecap "round"
+                ]
+                []
+
+        dotElements =
+            if series.showDots then
+                List.map (renderDot series) points
+            else
+                []
+    in
+    Svg.g [] (pathElement :: dotElements)
+
+
+dataToPoint : Series data -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> data -> ( Float, Float )
+dataToPoint series area xScale yScale datum =
+    let
+        xVal =
+            series.x datum
+
+        yVal =
+            series.y datum
+
+        svgX =
+            Coord.dataToSvgX area xScale.domainMin xScale.domainMax xVal
+
+        svgY =
+            Coord.dataToSvgY area yScale.domainMin yScale.domainMax yVal
+    in
+    ( svgX, svgY )
+
+
+renderDot : Series data -> ( Float, Float ) -> Svg msg
+renderDot series pt =
+    Svg.circle
+        [ SvgAttr.cx (String.fromFloat (Tuple.first pt))
+        , SvgAttr.cy (String.fromFloat (Tuple.second pt))
+        , SvgAttr.r (String.fromFloat series.dotRadius)
+        , SvgAttr.fill (Theme.toCssString series.color)
+        , SvgAttr.stroke "#ffffff"
+        , SvgAttr.strokeWidth "1.5"
+        ]
+        []
+
+
+dashArrayStr : List Float -> String
+dashArrayStr dashes =
+    case dashes of
+        [] ->
+            "none"
+
+        _ ->
+            String.join "," (List.map String.fromFloat dashes)

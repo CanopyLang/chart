@@ -1,0 +1,444 @@
+module Test.Axis exposing (main)
+
+import Basics exposing (..)
+import String
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Axis as Axis
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Axis"
+        [ axisPositionTests
+        , defaultAxisConfigTests
+        , defaultGridConfigTests
+        , renderXAxisTests
+        , renderYAxisTests
+        , renderGridTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "AxisConfig constructor" <| \_ ->
+            let
+                cfg =
+                    Axis.AxisConfig
+                        Axis.Bottom
+                        8
+                        String.fromFloat
+                        "X"
+                        (Theme.Hex "#000")
+                        1.0
+                        (Theme.Hex "#000")
+                        5.0
+                        (Theme.Hex "#000")
+                        11.0
+            in
+            Expect.equal cfg.tickCount 8
+        , test "GridConfig constructor" <| \_ ->
+            let
+                cfg =
+                    Axis.GridConfig
+                        (Theme.Hex "#ccc")
+                        1.0
+                        0.5
+                        False
+            in
+            Expect.equal cfg.dashed False
+        ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+testScale : Scale.ContinuousScale
+testScale =
+    { domainMin = 0, domainMax = 100, rangeMin = 50, rangeMax = 550 }
+
+
+axisPositionTests : Test
+axisPositionTests =
+    describe "AxisPosition"
+        [ test "Top is a valid position" <| \_ ->
+            case Axis.Top of
+                Axis.Top ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Top"
+        , test "Bottom is a valid position" <| \_ ->
+            case Axis.Bottom of
+                Axis.Bottom ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Bottom"
+        , test "Left is a valid position" <| \_ ->
+            case Axis.Left of
+                Axis.Left ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Left"
+        , test "Right is a valid position" <| \_ ->
+            case Axis.Right of
+                Axis.Right ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Right"
+        ]
+
+
+defaultAxisConfigTests : Test
+defaultAxisConfigTests =
+    describe "defaultAxisConfig"
+        [ test "default position is Bottom" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+            in
+            case cfg.position of
+                Axis.Bottom ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Bottom"
+        , test "default tickCount is 8" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+            in
+            Expect.equal cfg.tickCount 8
+        , test "default label is empty" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+            in
+            Expect.equal cfg.label ""
+        , test "lineWidth comes from theme" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.lineWidth 1
+        , test "tickLength comes from theme" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.tickLength 5
+        , test "dark theme has different axis colors" <| \_ ->
+            let
+                lightCfg = Axis.defaultAxisConfig Theme.light
+                darkCfg = Axis.defaultAxisConfig Theme.dark
+            in
+            Expect.notEqual
+                (Theme.toCssString lightCfg.lineColor)
+                (Theme.toCssString darkCfg.lineColor)
+        , test "minimal theme has thinner lines" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.minimal
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.lineWidth 0.5
+        , test "labelSize comes from theme font tickSize" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.labelSize Theme.light.font.tickSize
+        ]
+
+
+defaultGridConfigTests : Test
+defaultGridConfigTests =
+    describe "defaultGridConfig"
+        [ test "color comes from theme" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+            in
+            Theme.toCssString cfg.color
+                |> Expect.equal (Theme.toCssString Theme.light.gridStyle.color)
+        , test "width comes from theme" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.width Theme.light.gridStyle.width
+        , test "opacity comes from theme" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.opacity Theme.light.gridStyle.opacity
+        , test "dashed comes from theme" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+            in
+            Expect.equal cfg.dashed Theme.light.gridStyle.dashed
+        , test "minimal theme has dashed grid" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.minimal
+            in
+            Expect.equal cfg.dashed True
+        , test "dark theme has non-dashed grid" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.dark
+            in
+            Expect.equal cfg.dashed False
+        ]
+
+
+renderXAxisTests : Test
+renderXAxisTests =
+    describe "renderXAxis"
+        [ test "does not crash with default config" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+
+                _ =
+                    Axis.renderXAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with Top position" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Top }
+
+                _ =
+                    Axis.renderXAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with axis label" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | label = "X Axis" }
+
+                _ =
+                    Axis.renderXAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with empty label" <| \_ ->
+            let
+                cfg = Axis.defaultAxisConfig Theme.light
+
+                _ =
+                    Axis.renderXAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with zero-range scale" <| \_ ->
+            let
+                flatScale =
+                    { domainMin = 50, domainMax = 50, rangeMin = 50, rangeMax = 550 }
+
+                cfg = Axis.defaultAxisConfig Theme.light
+
+                _ =
+                    Axis.renderXAxis cfg testArea flatScale
+            in
+            Expect.pass
+        , test "does not crash with negative domain" <| \_ ->
+            let
+                negScale =
+                    { domainMin = -100, domainMax = 100, rangeMin = 50, rangeMax = 550 }
+
+                cfg = Axis.defaultAxisConfig Theme.light
+
+                _ =
+                    Axis.renderXAxis cfg testArea negScale
+            in
+            Expect.pass
+        , test "does not crash with custom tick format" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | tickFormat = \v -> String.fromFloat v ++ "km" }
+
+                _ =
+                    Axis.renderXAxis cfg testArea testScale
+            in
+            Expect.pass
+        ]
+
+
+renderYAxisTests : Test
+renderYAxisTests =
+    describe "renderYAxis"
+        [ test "does not crash with default config (Left)" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Left }
+
+                _ =
+                    Axis.renderYAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with Right position" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Right }
+
+                _ =
+                    Axis.renderYAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with axis label" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Left, label = "Y Values" }
+
+                _ =
+                    Axis.renderYAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with dark theme" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.dark
+                    in
+                    { base | position = Axis.Left }
+
+                _ =
+                    Axis.renderYAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with zero-range scale" <| \_ ->
+            let
+                flatScale =
+                    { domainMin = 10, domainMax = 10, rangeMin = 20, rangeMax = 380 }
+
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Left }
+
+                _ =
+                    Axis.renderYAxis cfg testArea flatScale
+            in
+            Expect.pass
+        , test "does not crash with Right position and label" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Right, label = "Revenue" }
+
+                _ =
+                    Axis.renderYAxis cfg testArea testScale
+            in
+            Expect.pass
+        , test "does not crash with Top position X axis with label" <| \_ ->
+            let
+                cfg =
+                    let
+                        base = Axis.defaultAxisConfig Theme.light
+                    in
+                    { base | position = Axis.Top, label = "Time" }
+
+                _ =
+                    Axis.renderXAxis cfg testArea testScale
+            in
+            Expect.pass
+        ]
+
+
+renderGridTests : Test
+renderGridTests =
+    describe "renderGrid"
+        [ test "renderXGrid does not crash" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+
+                _ =
+                    Axis.renderXGrid cfg testArea testScale 8
+            in
+            Expect.pass
+        , test "renderYGrid does not crash" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+
+                _ =
+                    Axis.renderYGrid cfg testArea testScale 8
+            in
+            Expect.pass
+        , test "renderXGrid with dashed lines" <| \_ ->
+            let
+                cfg =
+                    { color = Theme.Hex "#ccc"
+                    , width = 1
+                    , opacity = 0.5
+                    , dashed = True
+                    }
+
+                _ =
+                    Axis.renderXGrid cfg testArea testScale 5
+            in
+            Expect.pass
+        , test "renderYGrid with non-dashed lines" <| \_ ->
+            let
+                cfg =
+                    { color = Theme.Hex "#eee"
+                    , width = 0.5
+                    , opacity = 0.3
+                    , dashed = False
+                    }
+
+                _ =
+                    Axis.renderYGrid cfg testArea testScale 10
+            in
+            Expect.pass
+        , test "renderXGrid with zero tick count" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+
+                _ =
+                    Axis.renderXGrid cfg testArea testScale 0
+            in
+            Expect.pass
+        , test "renderYGrid with zero tick count" <| \_ ->
+            let
+                cfg = Axis.defaultGridConfig Theme.light
+
+                _ =
+                    Axis.renderYGrid cfg testArea testScale 0
+            in
+            Expect.pass
+        , test "grid with negative domain does not crash" <| \_ ->
+            let
+                negScale =
+                    { domainMin = -50, domainMax = 50, rangeMin = 50, rangeMax = 550 }
+
+                cfg = Axis.defaultGridConfig Theme.light
+
+                _ =
+                    Axis.renderXGrid cfg testArea negScale 5
+            in
+            Expect.pass
+        ]

@@ -1,0 +1,159 @@
+module Chart.Internal.Format exposing
+    ( formatFloat
+    , formatInt
+    , formatPercent
+    , smartFormat
+    , estimateTextWidth
+    )
+
+{-| Internal number formatting utilities for chart labels and tooltips.
+
+Provides sensible default formatting for axis ticks and data labels,
+including smart precision selection based on value magnitude.
+
+@docs formatFloat, formatInt, formatPercent, smartFormat, estimateTextWidth
+
+-}
+
+import Basics exposing (..)
+import String
+
+
+{-| Format a Float to a fixed number of decimal places. -}
+formatFloat : Int -> Float -> String
+formatFloat decimals value =
+    if decimals <= 0 then
+        String.fromInt (round value)
+    else
+        let
+            multiplier =
+                toFloat (pow10 decimals)
+
+            rounded =
+                toFloat (round (value * multiplier)) / multiplier
+
+            base =
+                String.fromFloat rounded
+
+            parts =
+                splitAtDot base
+        in
+        case parts of
+            ( whole, "" ) ->
+                whole ++ "." ++ repeatChar decimals '0'
+
+            ( whole, frac ) ->
+                whole ++ "." ++ padRight decimals '0' frac
+
+
+{-| Format an Int with no decimals. -}
+formatInt : Int -> String
+formatInt =
+    String.fromInt
+
+
+{-| Format a Float as a percentage string (e.g., 0.42 becomes "42.0%"). -}
+formatPercent : Int -> Float -> String
+formatPercent decimals value =
+    formatFloat decimals (value * 100) ++ "%"
+
+
+{-| Automatically select appropriate precision based on value range.
+
+For values >= 1000, no decimals. For values >= 1, one decimal.
+For smaller values, two decimals.
+-}
+smartFormat : Float -> String
+smartFormat value =
+    let
+        absVal =
+            abs value
+    in
+    if absVal >= 1000 then
+        String.fromInt (round value)
+    else if absVal >= 1 then
+        formatFloat 1 value
+    else
+        formatFloat 2 value
+
+
+pow10 : Int -> Int
+pow10 n =
+    pow10Helper n 1
+
+
+pow10Helper : Int -> Int -> Int
+pow10Helper n acc =
+    if n <= 0 then
+        acc
+    else
+        pow10Helper (n - 1) (acc * 10)
+
+
+splitAtDot : String -> ( String, String )
+splitAtDot s =
+    case String.indexes "." s of
+        [] ->
+            ( s, "" )
+
+        i :: _ ->
+            ( String.left i s, String.dropLeft (i + 1) s )
+
+
+repeatChar : Int -> Char -> String
+repeatChar n c =
+    repeatCharHelper n c ""
+
+
+repeatCharHelper : Int -> Char -> String -> String
+repeatCharHelper n c acc =
+    if n <= 0 then
+        acc
+    else
+        repeatCharHelper (n - 1) c (acc ++ String.fromChar c)
+
+
+padRight : Int -> Char -> String -> String
+padRight targetLen c s =
+    let
+        currentLen =
+            String.length s
+    in
+    if currentLen >= targetLen then
+        String.left targetLen s
+    else
+        s ++ repeatChar (targetLen - currentLen) c
+
+
+{-| Estimate the rendered pixel width of a string at a given font size.
+
+Uses per-character width classes rather than a uniform multiplier, which
+produces significantly better estimates for proportional fonts. Narrow
+characters (i, l, 1, punctuation) are ~0.35em, wide characters (m, w, M, W)
+are ~0.75em, and most others average ~0.55em.
+-}
+estimateTextWidth : Float -> String -> Float
+estimateTextWidth fontSize text =
+    estimateTextWidthHelper fontSize (String.toList text) 0
+
+
+estimateTextWidthHelper : Float -> List Char -> Float -> Float
+estimateTextWidthHelper fontSize chars acc =
+    case chars of
+        [] ->
+            acc
+
+        c :: rest ->
+            estimateTextWidthHelper fontSize rest (acc + charWidth c * fontSize)
+
+
+charWidth : Char -> Float
+charWidth c =
+    if c == 'i' || c == 'l' || c == '1' || c == '!' || c == '|' || c == '.' || c == ',' || c == ':' || c == ';' || c == '\'' then
+        0.35
+    else if c == 'm' || c == 'w' || c == 'M' || c == 'W' || c == '@' then
+        0.75
+    else if c == ' ' then
+        0.3
+    else
+        0.55

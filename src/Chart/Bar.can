@@ -1,0 +1,257 @@
+module Chart.Bar exposing
+    ( Series
+    , Orientation(..)
+    , Stacking(..)
+    , BarDef
+    , barSeries
+    , simpleBarSeries
+    , renderBars
+    )
+
+{-| Bar chart series supporting vertical/horizontal orientation
+and grouped/stacked/percent stacking modes.
+
+@docs Series, Orientation, Stacking, BarDef
+@docs barSeries, simpleBarSeries, renderBars
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+
+
+{-| Orientation of bars within the chart. -}
+type Orientation
+    = Vertical
+    | Horizontal
+
+
+{-| Stacking mode for multiple bar definitions.
+
+Percent normalizes each category group to sum to 100%.
+-}
+type Stacking
+    = Grouped
+    | Stacked
+    | Percent
+
+
+{-| Definition of a single bar value within a group. -}
+type alias BarDef data =
+    { value : data -> Float
+    , color : Theme.Color
+    , label : String
+    , cornerRadius : Float
+    }
+
+
+{-| Full configuration for a bar chart series. -}
+type alias Series data =
+    { data : List data
+    , category : data -> String
+    , bars : List (BarDef data)
+    , orientation : Orientation
+    , stacking : Stacking
+    , spacing : Float
+    }
+
+
+{-| Create a fully configured bar series. -}
+barSeries :
+    { data : List data
+    , category : data -> String
+    , bars : List (BarDef data)
+    , orientation : Orientation
+    , stacking : Stacking
+    , spacing : Float
+    }
+    -> Series data
+barSeries config =
+    config
+
+
+{-| Create a simple bar series with a single bar per category using default styling. -}
+simpleBarSeries :
+    { data : List data
+    , category : data -> String
+    , value : data -> Float
+    }
+    -> Series data
+simpleBarSeries config =
+    { data = config.data
+    , category = config.category
+    , bars =
+        [ { value = config.value
+          , color = Theme.Hex "#3498db"
+          , label = "Value"
+          , cornerRadius = 2
+          }
+        ]
+    , orientation = Vertical
+    , stacking = Grouped
+    , spacing = 0.1
+    }
+
+
+{-| Render a bar chart series into SVG within the given plot area and scales.
+
+Uses a band scale for category placement and a continuous scale for values.
+-}
+renderBars : Series data -> Coord.PlotArea -> Scale.BandScale -> Scale.ContinuousScale -> Svg msg
+renderBars series area bandScale valueScale =
+    let
+        bw =
+            Scale.bandwidth bandScale
+
+        barGroups =
+            List.map (renderBarGroup series area bandScale valueScale bw) series.data
+    in
+    Svg.g [] barGroups
+
+
+renderBarGroup : Series data -> Coord.PlotArea -> Scale.BandScale -> Scale.ContinuousScale -> Float -> data -> Svg msg
+renderBarGroup series area bandScale valueScale bw datum =
+    let
+        cat =
+            series.category datum
+
+        groupX =
+            Scale.applyBand bandScale cat
+
+        numBars =
+            List.length series.bars
+
+        barWidth =
+            if numBars <= 0 then
+                bw
+            else
+                bw / toFloat numBars
+    in
+    case series.stacking of
+        Grouped ->
+            Svg.g [] (List.indexedMap (renderGroupedBar area valueScale groupX barWidth datum) series.bars)
+
+        Stacked ->
+            Svg.g [] (renderStackedBars area valueScale groupX bw datum series.bars 0 [])
+
+        Percent ->
+            let
+                percentScale =
+                    { domainMin = 0
+                    , domainMax = 100
+                    , rangeMin = valueScale.rangeMin
+                    , rangeMax = valueScale.rangeMax
+                    }
+
+                total =
+                    List.foldl (\bd acc -> acc + abs (bd.value datum)) 0 series.bars
+
+                normalizedDefs =
+                    if total == 0 then
+                        series.bars
+                    else
+                        List.map (normalizeBarDef datum total) series.bars
+            in
+            Svg.g [] (renderStackedBars area percentScale groupX bw datum normalizedDefs 0 [])
+
+
+renderGroupedBar : Coord.PlotArea -> Scale.ContinuousScale -> Float -> Float -> data -> Int -> BarDef data -> Svg msg
+renderGroupedBar area valueScale groupX barWidth datum idx barDef =
+    let
+        val =
+            barDef.value datum
+
+        x =
+            groupX + toFloat idx * barWidth
+
+        zeroY =
+            Coord.dataToSvgY area valueScale.domainMin valueScale.domainMax 0
+
+        valY =
+            Coord.dataToSvgY area valueScale.domainMin valueScale.domainMax val
+
+        barY =
+            min zeroY valY
+
+        barH =
+            abs (zeroY - valY)
+
+        rx =
+            String.fromFloat barDef.cornerRadius
+    in
+    Svg.rect
+        [ SvgAttr.x (String.fromFloat x)
+        , SvgAttr.y (String.fromFloat barY)
+        , SvgAttr.width (String.fromFloat barWidth)
+        , SvgAttr.height (String.fromFloat barH)
+        , SvgAttr.fill (Theme.toCssString barDef.color)
+        , SvgAttr.rx rx
+        , SvgAttr.ry rx
+        ]
+        []
+
+
+renderStackedBars : Coord.PlotArea -> Scale.ContinuousScale -> Float -> Float -> data -> List (BarDef data) -> Float -> List (Svg msg) -> Svg msg
+renderStackedBars area valueScale groupX bw datum defs cumulative acc =
+    case defs of
+        [] ->
+            Svg.g [] (List.reverse acc)
+
+        barDef :: rest ->
+            let
+                val =
+                    barDef.value datum
+
+                base =
+                    cumulative
+
+                top =
+                    cumulative + val
+
+                baseY =
+                    Coord.dataToSvgY area valueScale.domainMin valueScale.domainMax base
+
+                topY =
+                    Coord.dataToSvgY area valueScale.domainMin valueScale.domainMax top
+
+                barY =
+                    min baseY topY
+
+                barH =
+                    abs (baseY - topY)
+
+                rx =
+                    String.fromFloat barDef.cornerRadius
+
+                element =
+                    Svg.rect
+                        [ SvgAttr.x (String.fromFloat groupX)
+                        , SvgAttr.y (String.fromFloat barY)
+                        , SvgAttr.width (String.fromFloat bw)
+                        , SvgAttr.height (String.fromFloat barH)
+                        , SvgAttr.fill (Theme.toCssString barDef.color)
+                        , SvgAttr.rx rx
+                        , SvgAttr.ry rx
+                        ]
+                        []
+            in
+            renderStackedBars area valueScale groupX bw datum rest top (element :: acc)
+
+
+normalizeBarDef : data -> Float -> BarDef data -> BarDef data
+normalizeBarDef datum total barDef =
+    let
+        pct =
+            abs (barDef.value datum) / total * 100
+    in
+    { value = \_ -> pct
+    , color = barDef.color
+    , label = barDef.label
+    , cornerRadius = barDef.cornerRadius
+    }

@@ -1,0 +1,284 @@
+module Chart.Scale exposing
+    ( Scale(..)
+    , ContinuousScale
+    , BandScale
+    , linear
+    , linearAuto
+    , logarithmic
+    , band
+    , apply
+    , applyBand
+    , invert
+    , ticks
+    , bandTicks
+    , bandwidth
+    , Resolved
+    )
+
+{-| Scales map from data domains to visual pixel ranges.
+
+Inspired by D3's scale concept, scales are the core abstraction for translating
+data values into chart coordinates. This module provides linear, logarithmic,
+and band (categorical) scales.
+
+@docs Scale, ContinuousScale, BandScale
+@docs linear, linearAuto, logarithmic, band
+@docs apply, applyBand, invert, ticks, bandTicks, bandwidth
+@docs Resolved
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Chart.Internal.Coordinate as Coord
+
+
+{-| A continuous scale maps Float domain values to Float range positions. -}
+type alias ContinuousScale =
+    { domainMin : Float
+    , domainMax : Float
+    , rangeMin : Float
+    , rangeMax : Float
+    }
+
+
+{-| A band scale maps categorical String values to positions with a fixed bandwidth. -}
+type alias BandScale =
+    { domain : List String
+    , rangeMin : Float
+    , rangeMax : Float
+    , paddingInner : Float
+    , paddingOuter : Float
+    }
+
+
+{-| A scale is either continuous (for numeric data) or banded (for categorical data). -}
+type Scale
+    = Continuous ContinuousScale
+    | Band BandScale
+
+
+{-| Resolved scales after data fitting, used for custom SVG/HTML elements in the chart. -}
+type alias Resolved =
+    { xScale : Scale
+    , yScale : Scale
+    , plotWidth : Float
+    , plotHeight : Float
+    }
+
+
+{-| Create a linear scale with explicit domain and range. -}
+linear : Float -> Float -> Float -> Float -> Scale
+linear domainMin domainMax rangeMin rangeMax =
+    Continuous
+        { domainMin = domainMin
+        , domainMax = domainMax
+        , rangeMin = rangeMin
+        , rangeMax = rangeMax
+        }
+
+
+{-| Create a linear scale that auto-fits its domain from data with nice rounding. -}
+linearAuto : List Float -> Float -> Float -> Bool -> Scale
+linearAuto values rangeMin rangeMax includeZero =
+    let
+        dataMin =
+            listMin values
+
+        dataMax =
+            listMax values
+
+        adjustedMin =
+            if includeZero then
+                min 0 dataMin
+            else
+                dataMin
+
+        adjustedMax =
+            if includeZero then
+                max 0 dataMax
+            else
+                dataMax
+
+        nice =
+            Coord.niceRange adjustedMin adjustedMax 8
+    in
+    Continuous
+        { domainMin = nice.min
+        , domainMax = nice.max
+        , rangeMin = rangeMin
+        , rangeMax = rangeMax
+        }
+
+
+{-| Create a logarithmic scale for data spanning orders of magnitude. -}
+logarithmic : Float -> Float -> Float -> Float -> Float -> Scale
+logarithmic domainMin domainMax rangeMin rangeMax base =
+    let
+        safeMin =
+            if domainMin <= 0 then 1 else domainMin
+
+        logMin =
+            logBase base safeMin
+
+        logMax =
+            logBase base domainMax
+    in
+    Continuous
+        { domainMin = logMin
+        , domainMax = logMax
+        , rangeMin = rangeMin
+        , rangeMax = rangeMax
+        }
+
+
+{-| Create a band scale for categorical data (e.g., bar chart categories). -}
+band : List String -> Float -> Float -> Float -> Float -> Scale
+band domain rangeMin rangeMax paddingInner paddingOuter =
+    Band
+        { domain = domain
+        , rangeMin = rangeMin
+        , rangeMax = rangeMax
+        , paddingInner = paddingInner
+        , paddingOuter = paddingOuter
+        }
+
+
+{-| Apply a continuous scale to a data value, returning the pixel position. -}
+apply : ContinuousScale -> Float -> Float
+apply s value =
+    let
+        range_ = s.rangeMax - s.rangeMin
+        domain_ = s.domainMax - s.domainMin
+    in
+    if domain_ == 0 then
+        s.rangeMin + range_ / 2
+    else
+        s.rangeMin + ((value - s.domainMin) / domain_) * range_
+
+
+{-| Apply a band scale to a category, returning the start position of the band. -}
+applyBand : BandScale -> String -> Float
+applyBand s category =
+    let
+        n =
+            List.length s.domain
+
+        bw =
+            computeBandwidth s
+
+        step =
+            if n <= 1 then
+                bw
+            else
+                bw + bw * s.paddingInner
+
+        outerPad =
+            bw * s.paddingOuter
+
+        idx =
+            indexOf category s.domain 0
+    in
+    s.rangeMin + outerPad + toFloat idx * step
+
+
+{-| Invert a continuous scale: convert a pixel position back to a data value. -}
+invert : ContinuousScale -> Float -> Float
+invert s pixel =
+    let
+        range_ = s.rangeMax - s.rangeMin
+        domain_ = s.domainMax - s.domainMin
+    in
+    if range_ == 0 then
+        s.domainMin
+    else
+        s.domainMin + ((pixel - s.rangeMin) / range_) * domain_
+
+
+{-| Generate a list of tick values for a continuous scale. -}
+ticks : ContinuousScale -> Int -> List Float
+ticks s count =
+    let
+        nice =
+            Coord.niceRange s.domainMin s.domainMax count
+    in
+    generateTicks nice.min nice.max nice.step []
+
+
+{-| Generate tick labels for a band scale (returns all categories). -}
+bandTicks : BandScale -> List String
+bandTicks s =
+    s.domain
+
+
+{-| Get the bandwidth for a band scale (width of each bar). -}
+bandwidth : BandScale -> Float
+bandwidth =
+    computeBandwidth
+
+
+computeBandwidth : BandScale -> Float
+computeBandwidth s =
+    let
+        n =
+            List.length s.domain
+
+        totalRange =
+            s.rangeMax - s.rangeMin
+    in
+    if n == 0 then
+        0
+    else
+        let
+            innerPadding =
+                toFloat (n - 1) * s.paddingInner
+
+            outerPadding =
+                2 * s.paddingOuter
+
+            totalPaddingUnits =
+                innerPadding + outerPadding + toFloat n
+        in
+        totalRange / totalPaddingUnits
+
+
+generateTicks : Float -> Float -> Float -> List Float -> List Float
+generateTicks current maxVal step acc =
+    if current > maxVal + step * 0.001 then
+        List.reverse acc
+    else
+        generateTicks (current + step) maxVal step (current :: acc)
+
+
+indexOf : String -> List String -> Int -> Int
+indexOf target list idx =
+    case list of
+        [] ->
+            0
+
+        x :: rest ->
+            if x == target then
+                idx
+            else
+                indexOf target rest (idx + 1)
+
+
+listMin : List Float -> Float
+listMin values =
+    case values of
+        [] ->
+            0
+
+        first :: rest ->
+            List.foldl min first rest
+
+
+listMax : List Float -> Float
+listMax values =
+    case values of
+        [] ->
+            0
+
+        first :: rest ->
+            List.foldl max first rest

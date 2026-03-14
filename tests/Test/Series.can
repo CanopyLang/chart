@@ -1,0 +1,505 @@
+module Test.Series exposing (main)
+
+import Basics exposing (..)
+import List
+import String
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Line as Line
+import Chart.Bar as Bar
+import Chart.Area as Area
+import Chart.Scatter as Scatter
+import Chart.Pie as Pie
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.Path as Path
+
+
+main : Test
+main =
+    describe "Series Modules"
+        [ lineTests
+        , barTests
+        , areaTests
+        , scatterTests
+        , pieTests
+        ]
+
+
+type alias DataPoint =
+    { x : Float
+    , y : Float
+    , cat : String
+    }
+
+
+sampleData : List DataPoint
+sampleData =
+    [ { x = 0, y = 10, cat = "A" }
+    , { x = 1, y = 20, cat = "B" }
+    , { x = 2, y = 15, cat = "C" }
+    , { x = 3, y = 25, cat = "D" }
+    ]
+
+
+sampleArea : Coord.PlotArea
+sampleArea =
+    Coord.fromConfig
+        { chartWidth = 400
+        , chartHeight = 300
+        , padding = { top = 20, right = 20, bottom = 40, left = 50 }
+        }
+
+
+xScale : Scale.ContinuousScale
+xScale =
+    { domainMin = 0, domainMax = 3, rangeMin = 50, rangeMax = 380 }
+
+
+yScale : Scale.ContinuousScale
+yScale =
+    { domainMin = 0, domainMax = 30, rangeMin = 20, rangeMax = 260 }
+
+
+lineTests : Test
+lineTests =
+    describe "Chart.Line"
+        [ test "DataPoint constructor works" <| \_ ->
+            let
+                dp = DataPoint 1.0 2.0 "X"
+            in
+            Expect.equal dp.cat "X"
+        , test "simpleLineSeries has default color" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData, x = .x, y = .y }
+            in
+            Theme.toCssString s.color
+                |> Expect.equal "#3498db"
+        , test "simpleLineSeries has linear interpolation" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData, x = .x, y = .y }
+            in
+            case s.interpolation of
+                Path.Linear ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Linear"
+        , test "simpleLineSeries has no dots" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData, x = .x, y = .y }
+            in
+            Expect.equal s.showDots False
+        , test "lineSeries preserves config" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .x
+                        , y = .y
+                        , color = Theme.Hex "#ff0000"
+                        , width = 3
+                        , label = "Test"
+                        , interpolation = Path.MonotoneX
+                        , showDots = True
+                        , dotRadius = 5
+                        , dashed = [ 4, 2 ]
+                        }
+            in
+            Expect.equal s.label "Test"
+        , test "renderLine does not crash" <| \_ ->
+            let
+                s =
+                    Line.simpleLineSeries
+                        { data = sampleData, x = .x, y = .y }
+
+                _ = Line.renderLine s sampleArea xScale yScale
+            in
+            Expect.pass
+        , test "renderLine with dots does not crash" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .x
+                        , y = .y
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Test"
+                        , interpolation = Path.Linear
+                        , showDots = True
+                        , dotRadius = 4
+                        , dashed = []
+                        }
+
+                _ = Line.renderLine s sampleArea xScale yScale
+            in
+            Expect.pass
+        , test "renderLine with dashed line does not crash" <| \_ ->
+            let
+                s =
+                    Line.lineSeries
+                        { data = sampleData
+                        , x = .x
+                        , y = .y
+                        , color = Theme.Hex "#3498db"
+                        , width = 2
+                        , label = "Dashed"
+                        , interpolation = Path.StepAfter
+                        , showDots = False
+                        , dotRadius = 3
+                        , dashed = [ 5, 3 ]
+                        }
+
+                _ = Line.renderLine s sampleArea xScale yScale
+            in
+            Expect.pass
+        ]
+
+
+barTests : Test
+barTests =
+    describe "Chart.Bar"
+        [ test "simpleBarSeries has default color" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData, category = .cat, value = .y }
+            in
+            List.length s.bars
+                |> Expect.equal 1
+        , test "simpleBarSeries is vertical grouped" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData, category = .cat, value = .y }
+            in
+            case s.orientation of
+                Bar.Vertical ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Vertical"
+        , test "barSeries preserves config" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .cat
+                        , bars =
+                            [ { value = .y
+                              , color = Theme.Hex "#ff0000"
+                              , label = "Revenue"
+                              , cornerRadius = 4
+                              }
+                            ]
+                        , orientation = Bar.Horizontal
+                        , stacking = Bar.Stacked
+                        , spacing = 0.2
+                        }
+            in
+            case s.stacking of
+                Bar.Stacked ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Stacked"
+        , test "renderBars does not crash" <| \_ ->
+            let
+                s =
+                    Bar.simpleBarSeries
+                        { data = sampleData, category = .cat, value = .y }
+
+                bandS =
+                    { domain = [ "A", "B", "C", "D" ]
+                    , rangeMin = 50
+                    , rangeMax = 380
+                    , paddingInner = 0.1
+                    , paddingOuter = 0.05
+                    }
+
+                _ = Bar.renderBars s sampleArea bandS yScale
+            in
+            Expect.pass
+        , test "renderBars with stacked does not crash" <| \_ ->
+            let
+                s =
+                    Bar.barSeries
+                        { data = sampleData
+                        , category = .cat
+                        , bars =
+                            [ { value = .x, color = Theme.Hex "#3498db", label = "A", cornerRadius = 0 }
+                            , { value = .y, color = Theme.Hex "#e74c3c", label = "B", cornerRadius = 0 }
+                            ]
+                        , orientation = Bar.Vertical
+                        , stacking = Bar.Stacked
+                        , spacing = 0.1
+                        }
+
+                bandS =
+                    { domain = [ "A", "B", "C", "D" ]
+                    , rangeMin = 50
+                    , rangeMax = 380
+                    , paddingInner = 0.1
+                    , paddingOuter = 0.05
+                    }
+
+                _ = Bar.renderBars s sampleArea bandS yScale
+            in
+            Expect.pass
+        ]
+
+
+areaTests : Test
+areaTests =
+    describe "Chart.Area"
+        [ test "simpleAreaSeries has default opacity" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData, x = .x, y = .y }
+            in
+            Expect.within (Expect.Absolute 0.01) s.opacity 0.3
+        , test "simpleAreaSeries shows line by default" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData, x = .x, y = .y }
+            in
+            Expect.equal s.showLine True
+        , test "areaSeries preserves config" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .x
+                        , y = .y
+                        , color = Theme.Hex "#2ecc71"
+                        , opacity = 0.5
+                        , label = "Revenue"
+                        , interpolation = Path.MonotoneX
+                        , showLine = False
+                        , lineWidth = 3
+                        }
+            in
+            Expect.equal s.showLine False
+        , test "renderArea does not crash" <| \_ ->
+            let
+                s =
+                    Area.simpleAreaSeries
+                        { data = sampleData, x = .x, y = .y }
+
+                _ = Area.renderArea s sampleArea xScale yScale
+            in
+            Expect.pass
+        , test "renderArea without line does not crash" <| \_ ->
+            let
+                s =
+                    Area.areaSeries
+                        { data = sampleData
+                        , x = .x
+                        , y = .y
+                        , color = Theme.Hex "#2ecc71"
+                        , opacity = 0.5
+                        , label = "Test"
+                        , interpolation = Path.Linear
+                        , showLine = False
+                        , lineWidth = 2
+                        }
+
+                _ = Area.renderArea s sampleArea xScale yScale
+            in
+            Expect.pass
+        ]
+
+
+scatterTests : Test
+scatterTests =
+    describe "Chart.Scatter"
+        [ test "simpleScatterSeries has Circle shape" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData, x = .x, y = .y }
+            in
+            case s.shape of
+                Scatter.Circle ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Circle"
+        , test "scatterSeries preserves shape" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData
+                        , x = .x
+                        , y = .y
+                        , size = 8
+                        , color = Theme.Hex "#9b59b6"
+                        , shape = Scatter.Diamond
+                        , label = "Points"
+                        }
+            in
+            case s.shape of
+                Scatter.Diamond ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Diamond"
+        , test "renderScatter with Circle does not crash" <| \_ ->
+            let
+                s =
+                    Scatter.simpleScatterSeries
+                        { data = sampleData, x = .x, y = .y }
+
+                _ = Scatter.renderScatter s sampleArea xScale yScale
+            in
+            Expect.pass
+        , test "renderScatter with Square does not crash" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData, x = .x, y = .y
+                        , size = 5, color = Theme.Hex "#333"
+                        , shape = Scatter.Square, label = "S"
+                        }
+
+                _ = Scatter.renderScatter s sampleArea xScale yScale
+            in
+            Expect.pass
+        , test "renderScatter with Triangle does not crash" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData, x = .x, y = .y
+                        , size = 5, color = Theme.Hex "#333"
+                        , shape = Scatter.Triangle, label = "T"
+                        }
+
+                _ = Scatter.renderScatter s sampleArea xScale yScale
+            in
+            Expect.pass
+        , test "renderScatter with Diamond does not crash" <| \_ ->
+            let
+                s =
+                    Scatter.scatterSeries
+                        { data = sampleData, x = .x, y = .y
+                        , size = 5, color = Theme.Hex "#333"
+                        , shape = Scatter.Diamond, label = "D"
+                        }
+
+                _ = Scatter.renderScatter s sampleArea xScale yScale
+            in
+            Expect.pass
+        ]
+
+
+pieTests : Test
+pieTests =
+    describe "Chart.Pie"
+        [ test "simplePieConfig has zero inner radius" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData, value = .y, label = .cat }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.innerRadius 0
+        , test "computeSlices returns one slice per datum" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData, value = .y, label = .cat }
+
+                slices = Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 4
+        , test "slice percentages sum to ~1" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData, value = .y, label = .cat }
+
+                slices = Pie.computeSlices cfg
+
+                totalPct =
+                    List.foldl (\s acc -> acc + s.percentage) 0 slices
+            in
+            Expect.within (Expect.Absolute 0.01) totalPct 1.0
+        , test "slices have labels from data" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData, value = .y, label = .cat }
+
+                slices = Pie.computeSlices cfg
+
+                firstLabel =
+                    case slices of
+                        s :: _ -> s.label
+                        [] -> ""
+            in
+            Expect.equal firstLabel "A"
+        , test "renderPie does not crash" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = sampleData, value = .y, label = .cat }
+
+                _ = Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "pieConfig preserves inner radius" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .y
+                        , label = .cat
+                        , colorFn = \_ -> Theme.Hex "#333"
+                        , innerRadius = 40
+                        , outerRadius = 100
+                        , padAngle = 0.05
+                        , startAngle = 0.5
+                        }
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.innerRadius 40
+        , test "donut renderPie does not crash" <| \_ ->
+            let
+                cfg =
+                    Pie.pieConfig
+                        { data = sampleData
+                        , value = .y
+                        , label = .cat
+                        , colorFn = \_ -> Theme.Hex "#333"
+                        , innerRadius = 40
+                        , outerRadius = 100
+                        , padAngle = 0.05
+                        , startAngle = 0
+                        }
+
+                _ = Pie.renderPie cfg 200 200
+            in
+            Expect.pass
+        , test "empty data returns empty slices" <| \_ ->
+            let
+                cfg =
+                    Pie.simplePieConfig
+                        { data = []
+                        , value = (\_ -> 0)
+                        , label = (\_ -> "")
+                        }
+
+                slices = Pie.computeSlices cfg
+            in
+            List.length slices
+                |> Expect.equal 0
+        ]

@@ -1,0 +1,206 @@
+module Chart.Internal.Coordinate exposing
+    ( PlotArea
+    , fromConfig
+    , dataToSvgX
+    , dataToSvgY
+    , svgToDataX
+    , svgToDataY
+    , clamp
+    , lerp
+    , niceNum
+    , niceRange
+    )
+
+{-| Internal coordinate system math for mapping between data space and SVG pixel space.
+
+Charts use a coordinate system where data values increase upward on the Y axis,
+while SVG coordinates increase downward. This module handles the Y-axis inversion
+and all data-to-pixel transformations.
+
+@docs PlotArea, fromConfig
+@docs dataToSvgX, dataToSvgY, svgToDataX, svgToDataY
+@docs clamp, lerp, niceNum, niceRange
+
+-}
+
+import Basics exposing (..)
+
+
+{-| The plot area within the chart, after padding is applied. -}
+type alias PlotArea =
+    { x : Float
+    , y : Float
+    , width : Float
+    , height : Float
+    , totalWidth : Float
+    , totalHeight : Float
+    }
+
+
+{-| Build a PlotArea from chart dimensions and padding. -}
+fromConfig :
+    { chartWidth : Float
+    , chartHeight : Float
+    , padding : { top : Float, right : Float, bottom : Float, left : Float }
+    }
+    -> PlotArea
+fromConfig cfg =
+    { x = cfg.padding.left
+    , y = cfg.padding.top
+    , width = cfg.chartWidth - cfg.padding.left - cfg.padding.right
+    , height = cfg.chartHeight - cfg.padding.top - cfg.padding.bottom
+    , totalWidth = cfg.chartWidth
+    , totalHeight = cfg.chartHeight
+    }
+
+
+{-| Map a data-space X value to an SVG X pixel position given the data domain and plot area. -}
+dataToSvgX : PlotArea -> Float -> Float -> Float -> Float
+dataToSvgX area domainMin domainMax value =
+    let
+        range =
+            domainMax - domainMin
+    in
+    if range == 0 then
+        area.x + area.width / 2
+    else
+        area.x + ((value - domainMin) / range) * area.width
+
+
+{-| Map a data-space Y value to an SVG Y pixel position.
+    SVG Y increases downward, so we invert: higher data values map to lower SVG Y.
+-}
+dataToSvgY : PlotArea -> Float -> Float -> Float -> Float
+dataToSvgY area domainMin domainMax value =
+    let
+        range =
+            domainMax - domainMin
+    in
+    if range == 0 then
+        area.y + area.height / 2
+    else
+        area.y + area.height - ((value - domainMin) / range) * area.height
+
+
+{-| Invert an SVG X pixel position back to data-space X value. -}
+svgToDataX : PlotArea -> Float -> Float -> Float -> Float
+svgToDataX area domainMin domainMax svgX =
+    let
+        range =
+            domainMax - domainMin
+    in
+    if area.width == 0 then
+        domainMin
+    else
+        domainMin + ((svgX - area.x) / area.width) * range
+
+
+{-| Invert an SVG Y pixel position back to data-space Y value. -}
+svgToDataY : PlotArea -> Float -> Float -> Float -> Float
+svgToDataY area domainMin domainMax svgY =
+    let
+        range =
+            domainMax - domainMin
+    in
+    if area.height == 0 then
+        domainMin
+    else
+        domainMin + ((area.y + area.height - svgY) / area.height) * range
+
+
+{-| Clamp a value between a minimum and maximum. -}
+clamp : Float -> Float -> Float -> Float
+clamp lo hi value =
+    if value < lo then
+        lo
+    else if value > hi then
+        hi
+    else
+        value
+
+
+{-| Linear interpolation between two values. t=0 returns a, t=1 returns b. -}
+lerp : Float -> Float -> Float -> Float
+lerp a b t =
+    a + (b - a) * t
+
+
+{-| Compute a "nice" number for axis ticks.
+    A nice number is 1, 2, or 5 times a power of 10 that is close to the input.
+    When rounding is True, ceiling is used; otherwise floor.
+-}
+niceNum : Float -> Bool -> Float
+niceNum range_ shouldRound =
+    let
+        exponent_ =
+            toFloat (floor (logBase 10 range_))
+
+        fraction =
+            range_ / pow10f exponent_
+    in
+    if shouldRound then
+        niceRound fraction * pow10f exponent_
+    else
+        niceCeil fraction * pow10f exponent_
+
+
+niceRound : Float -> Float
+niceRound fraction =
+    if fraction < 1.5 then
+        1
+    else if fraction < 3 then
+        2
+    else if fraction < 7 then
+        5
+    else
+        10
+
+
+niceCeil : Float -> Float
+niceCeil fraction =
+    if fraction <= 1 then
+        1
+    else if fraction <= 2 then
+        2
+    else if fraction <= 5 then
+        5
+    else
+        10
+
+
+pow10f : Float -> Float
+pow10f exp =
+    if exp >= 0 then
+        pow10fHelper (round exp) 1.0
+    else
+        1.0 / pow10fHelper (round (negate exp)) 1.0
+
+
+pow10fHelper : Int -> Float -> Float
+pow10fHelper n acc =
+    if n <= 0 then
+        acc
+    else
+        pow10fHelper (n - 1) (acc * 10)
+
+
+{-| Compute nice min and max values for a given data range with a target number of ticks. -}
+niceRange : Float -> Float -> Int -> { min : Float, max : Float, step : Float }
+niceRange dataMin dataMax targetTicks =
+    let
+        range_ =
+            if dataMax - dataMin == 0 then
+                1.0
+            else
+                dataMax - dataMin
+
+        step =
+            niceNum (range_ / toFloat (max 1 (targetTicks - 1))) True
+
+        niceMin =
+            toFloat (floor (dataMin / step)) * step
+
+        niceMax =
+            toFloat (ceiling (dataMax / step)) * step
+    in
+    { min = niceMin, max = niceMax, step = step }

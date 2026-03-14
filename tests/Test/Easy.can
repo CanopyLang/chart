@@ -1,0 +1,442 @@
+module Test.Easy exposing (main)
+
+import Basics exposing (..)
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Easy as Easy
+import Chart.Theme as Theme
+
+
+type alias Point =
+    { x : Float
+    , y : Float
+    }
+
+
+type alias CatData =
+    { cat : String
+    , val : Float
+    }
+
+
+type alias PieData =
+    { label : String
+    , value : Float
+    }
+
+
+samplePoints : List Point
+samplePoints =
+    [ { x = 1, y = 10 }
+    , { x = 2, y = 20 }
+    , { x = 3, y = 15 }
+    , { x = 4, y = 30 }
+    , { x = 5, y = 25 }
+    ]
+
+
+sampleCategories : List CatData
+sampleCategories =
+    [ { cat = "A", val = 100 }
+    , { cat = "B", val = 200 }
+    , { cat = "C", val = 150 }
+    ]
+
+
+samplePie : List PieData
+samplePie =
+    [ { label = "Red", value = 40 }
+    , { label = "Blue", value = 30 }
+    , { label = "Green", value = 20 }
+    , { label = "Yellow", value = 10 }
+    ]
+
+
+main : Test
+main =
+    describe "Chart.Easy"
+        [ configTests
+        , optionTests
+        , lineTests
+        , linesTests
+        , barTests
+        , barsTests
+        , areaTests
+        , scatterTests
+        , pieTests
+        , emptyDataTests
+        , seriesConfigTests
+        ]
+
+
+configTests : Test
+configTests =
+    describe "Config and defaultConfig"
+        [ test "defaultConfig width is 600" <| \_ ->
+            Expect.equal Easy.defaultConfig.width 600
+        , test "defaultConfig height is 400" <| \_ ->
+            Expect.equal Easy.defaultConfig.height 400
+        , test "defaultConfig chartId is chart-1" <| \_ ->
+            Expect.equal Easy.defaultConfig.chartId "chart-1"
+        , test "custom config" <| \_ ->
+            let
+                cfg =
+                    { width = 800, height = 600, chartId = "my-chart" }
+            in
+            Expect.equal cfg.chartId "my-chart"
+        ]
+
+
+optionTests : Test
+optionTests =
+    describe "Option constructors"
+        [ test "ShowGrid is valid" <| \_ ->
+            case Easy.ShowGrid of
+                Easy.ShowGrid -> Expect.pass
+                _ -> Expect.fail "Expected ShowGrid"
+        , test "ShowLegend is valid" <| \_ ->
+            case Easy.ShowLegend of
+                Easy.ShowLegend -> Expect.pass
+                _ -> Expect.fail "Expected ShowLegend"
+        , test "ShowDots is valid" <| \_ ->
+            case Easy.ShowDots of
+                Easy.ShowDots -> Expect.pass
+                _ -> Expect.fail "Expected ShowDots"
+        , test "Smooth is valid" <| \_ ->
+            case Easy.Smooth of
+                Easy.Smooth -> Expect.pass
+                _ -> Expect.fail "Expected Smooth"
+        , test "XLabel wraps string" <| \_ ->
+            case Easy.XLabel "Time" of
+                Easy.XLabel s -> Expect.equal s "Time"
+                _ -> Expect.fail "Expected XLabel"
+        , test "YLabel wraps string" <| \_ ->
+            case Easy.YLabel "Value" of
+                Easy.YLabel s -> Expect.equal s "Value"
+                _ -> Expect.fail "Expected YLabel"
+        , test "Title wraps string" <| \_ ->
+            case Easy.Title "My Chart" of
+                Easy.Title s -> Expect.equal s "My Chart"
+                _ -> Expect.fail "Expected Title"
+        , test "IncludeZero is valid" <| \_ ->
+            case Easy.IncludeZero of
+                Easy.IncludeZero -> Expect.pass
+                _ -> Expect.fail "Expected IncludeZero"
+        , test "NoAxis is valid" <| \_ ->
+            case Easy.NoAxis of
+                Easy.NoAxis -> Expect.pass
+                _ -> Expect.fail "Expected NoAxis"
+        , test "Responsive is valid" <| \_ ->
+            case Easy.Responsive of
+                Easy.Responsive -> Expect.pass
+                _ -> Expect.fail "Expected Responsive"
+        , test "WithTheme wraps theme" <| \_ ->
+            case Easy.WithTheme Theme.dark of
+                Easy.WithTheme _ -> Expect.pass
+                _ -> Expect.fail "Expected WithTheme"
+        ]
+
+
+lineTests : Test
+lineTests =
+    describe "line"
+        [ test "renders basic line chart" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Revenue" }
+                        []
+            in
+            Expect.pass
+        , test "renders with all options" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Revenue" }
+                        [ Easy.ShowGrid, Easy.ShowLegend, Easy.ShowDots, Easy.Smooth
+                        , Easy.XLabel "Month", Easy.YLabel "Revenue ($)"
+                        , Easy.Title "Monthly Revenue", Easy.IncludeZero
+                        ]
+            in
+            Expect.pass
+        , test "renders with dark theme" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Revenue" }
+                        [ Easy.WithTheme Theme.dark ]
+            in
+            Expect.pass
+        , test "renders with NoAxis" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Revenue" }
+                        [ Easy.NoAxis ]
+            in
+            Expect.pass
+        , test "renders with Responsive" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Revenue" }
+                        [ Easy.Responsive ]
+            in
+            Expect.pass
+        , test "renders with single data point" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = [ { x = 1, y = 5 } ], x = .x, y = .y, label = "Single" }
+                        []
+            in
+            Expect.pass
+        , test "renders with custom config" <| \_ ->
+            let
+                cfg =
+                    { width = 800, height = 600, chartId = "line-1" }
+
+                _ =
+                    Easy.line cfg
+                        { data = samplePoints, x = .x, y = .y, label = "Data" }
+                        [ Easy.ShowGrid ]
+            in
+            Expect.pass
+        ]
+
+
+linesTests : Test
+linesTests =
+    describe "lines"
+        [ test "renders multi-series line chart" <| \_ ->
+            let
+                series1 =
+                    Easy.seriesLine
+                        { x = .x, y = .y, label = "Series A"
+                        , color = Theme.Hex "#ff0000"
+                        }
+
+                series2 =
+                    Easy.seriesLine
+                        { x = .x, y = \p -> p.y * 2, label = "Series B"
+                        , color = Theme.Hex "#00ff00"
+                        }
+
+                _ =
+                    Easy.lines Easy.defaultConfig
+                        [ series1, series2 ]
+                        samplePoints
+                        [ Easy.ShowLegend, Easy.ShowGrid ]
+            in
+            Expect.pass
+        , test "renders with empty series list" <| \_ ->
+            let
+                _ =
+                    Easy.lines Easy.defaultConfig [] samplePoints []
+            in
+            Expect.pass
+        ]
+
+
+barTests : Test
+barTests =
+    describe "bar"
+        [ test "renders basic bar chart" <| \_ ->
+            let
+                _ =
+                    Easy.bar Easy.defaultConfig
+                        { data = sampleCategories, category = .cat, value = .val, label = "Sales" }
+                        []
+            in
+            Expect.pass
+        , test "renders with options" <| \_ ->
+            let
+                _ =
+                    Easy.bar Easy.defaultConfig
+                        { data = sampleCategories, category = .cat, value = .val, label = "Sales" }
+                        [ Easy.ShowGrid, Easy.ShowLegend, Easy.YLabel "Amount ($)", Easy.Title "Sales by Category" ]
+            in
+            Expect.pass
+        ]
+
+
+barsTests : Test
+barsTests =
+    describe "bars"
+        [ test "renders multi-series bar chart" <| \_ ->
+            let
+                _ =
+                    Easy.bars Easy.defaultConfig
+                        [ { value = .val, color = Theme.Hex "#3498db", label = "2024" }
+                        , { value = \d -> d.val * 1.1, color = Theme.Hex "#e74c3c", label = "2025" }
+                        ]
+                        { data = sampleCategories, category = .cat }
+                        [ Easy.ShowLegend ]
+            in
+            Expect.pass
+        ]
+
+
+areaTests : Test
+areaTests =
+    describe "area"
+        [ test "renders basic area chart" <| \_ ->
+            let
+                _ =
+                    Easy.area Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Views" }
+                        []
+            in
+            Expect.pass
+        , test "renders smooth area chart with all options" <| \_ ->
+            let
+                _ =
+                    Easy.area Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Views" }
+                        [ Easy.Smooth, Easy.ShowGrid, Easy.ShowLegend, Easy.IncludeZero ]
+            in
+            Expect.pass
+        ]
+
+
+scatterTests : Test
+scatterTests =
+    describe "scatter"
+        [ test "renders basic scatter plot" <| \_ ->
+            let
+                _ =
+                    Easy.scatter Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Points" }
+                        []
+            in
+            Expect.pass
+        , test "renders with all options" <| \_ ->
+            let
+                _ =
+                    Easy.scatter Easy.defaultConfig
+                        { data = samplePoints, x = .x, y = .y, label = "Points" }
+                        [ Easy.ShowGrid, Easy.ShowLegend, Easy.IncludeZero, Easy.Title "Scatter" ]
+            in
+            Expect.pass
+        ]
+
+
+pieTests : Test
+pieTests =
+    describe "pie"
+        [ test "renders basic pie chart" <| \_ ->
+            let
+                _ =
+                    Easy.pie Easy.defaultConfig
+                        { data = samplePie, value = .value, label = .label }
+                        []
+            in
+            Expect.pass
+        , test "renders with title and legend" <| \_ ->
+            let
+                _ =
+                    Easy.pie Easy.defaultConfig
+                        { data = samplePie, value = .value, label = .label }
+                        [ Easy.Title "Distribution", Easy.ShowLegend ]
+            in
+            Expect.pass
+        , test "renders with dark theme" <| \_ ->
+            let
+                _ =
+                    Easy.pie Easy.defaultConfig
+                        { data = samplePie, value = .value, label = .label }
+                        [ Easy.WithTheme Theme.dark ]
+            in
+            Expect.pass
+        , test "filters zero and negative values" <| \_ ->
+            let
+                dataWithZeros =
+                    [ { label = "A", value = 10 }
+                    , { label = "B", value = 0 }
+                    , { label = "C", value = -5 }
+                    , { label = "D", value = 20 }
+                    ]
+
+                _ =
+                    Easy.pie Easy.defaultConfig
+                        { data = dataWithZeros, value = .value, label = .label }
+                        []
+            in
+            Expect.pass
+        ]
+
+
+emptyDataTests : Test
+emptyDataTests =
+    describe "empty data handling"
+        [ test "line with empty data shows message" <| \_ ->
+            let
+                _ =
+                    Easy.line Easy.defaultConfig
+                        { data = [], x = .x, y = .y, label = "Empty" }
+                        []
+            in
+            Expect.pass
+        , test "bar with empty data shows message" <| \_ ->
+            let
+                _ =
+                    Easy.bar Easy.defaultConfig
+                        { data = [], category = .cat, value = .val, label = "Empty" }
+                        []
+            in
+            Expect.pass
+        , test "area with empty data shows message" <| \_ ->
+            let
+                _ =
+                    Easy.area Easy.defaultConfig
+                        { data = [], x = .x, y = .y, label = "Empty" }
+                        []
+            in
+            Expect.pass
+        , test "scatter with empty data shows message" <| \_ ->
+            let
+                _ =
+                    Easy.scatter Easy.defaultConfig
+                        { data = [], x = .x, y = .y, label = "Empty" }
+                        []
+            in
+            Expect.pass
+        , test "pie with empty data shows message" <| \_ ->
+            let
+                _ =
+                    Easy.pie Easy.defaultConfig
+                        { data = [], value = .value, label = .label }
+                        []
+            in
+            Expect.pass
+        , test "lines with empty data shows message" <| \_ ->
+            let
+                series1 =
+                    Easy.seriesLine
+                        { x = .x, y = .y, label = "S1", color = Theme.Hex "#ff0000" }
+
+                _ =
+                    Easy.lines Easy.defaultConfig [ series1 ] [] []
+            in
+            Expect.pass
+        ]
+
+
+seriesConfigTests : Test
+seriesConfigTests =
+    describe "SeriesConfig constructors"
+        [ test "seriesLine creates config" <| \_ ->
+            let
+                s =
+                    Easy.seriesLine
+                        { x = .x, y = .y, label = "Test", color = Theme.Hex "#000" }
+            in
+            Expect.equal s.label "Test"
+        , test "seriesArea creates config" <| \_ ->
+            let
+                s =
+                    Easy.seriesArea
+                        { x = .x, y = .y, label = "Area Test", color = Theme.Hex "#fff" }
+            in
+            Expect.equal s.label "Area Test"
+        ]

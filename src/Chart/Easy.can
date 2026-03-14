@@ -1,0 +1,860 @@
+module Chart.Easy exposing
+    ( line
+    , lines
+    , bar
+    , bars
+    , area
+    , scatter
+    , pie
+    , Config
+    , defaultConfig
+    , Option(..)
+    , SeriesConfig
+    , seriesLine
+    , seriesArea
+    )
+
+{-| High-level DSL for creating complete charts in 3-5 lines.
+
+Instead of manually wiring scales, axes, plot areas, and legends, these functions
+accept data and options, then internally compose all the low-level chart primitives.
+
+    Chart.Easy.line
+        Chart.Easy.defaultConfig
+        { data = monthlyData, x = .month, y = .revenue, label = "Revenue" }
+        [ ShowGrid, ShowLegend, Smooth, IncludeZero, YLabel "Revenue ($)" ]
+
+@docs line, lines, bar, bars, area, scatter, pie
+@docs Config, defaultConfig, Option, SeriesConfig, seriesLine, seriesArea
+
+-}
+
+import Basics exposing (..)
+import List
+import String
+import Svg exposing (Svg)
+import Svg.Attributes as SvgAttr
+import Html exposing (Html)
+import Chart
+import Chart.Theme as Theme
+import Chart.Scale as Scale
+import Chart.Line as Line
+import Chart.Bar as Bar
+import Chart.Area as Area
+import Chart.Scatter as Scatter
+import Chart.Pie as Pie
+import Chart.Axis as Axis
+import Chart.Legend as Legend
+import Chart.Accessibility as Accessibility
+import Chart.Internal.Coordinate as Coord
+import Chart.Internal.AutoScale as AutoScale
+import Chart.Internal.Path as Path
+import Chart.Internal.Format as Format
+
+
+{-| Chart dimensions and identity. The chartId field prevents SVG clip path collisions
+when multiple charts appear on the same page.
+-}
+type alias Config =
+    { width : Float
+    , height : Float
+    , chartId : String
+    }
+
+
+{-| Default configuration: 600x400 chart with id "chart-1". -}
+defaultConfig : Config
+defaultConfig =
+    { width = 600
+    , height = 400
+    , chartId = "chart-1"
+    }
+
+
+{-| Options that modify chart rendering behavior. Pass a list of these to any chart function. -}
+type Option
+    = ShowGrid
+    | ShowLegend
+    | ShowDots
+    | Smooth
+    | XLabel String
+    | YLabel String
+    | Title String
+    | IncludeZero
+    | NoAxis
+    | Responsive
+    | WithPadding Chart.Padding
+    | WithTheme Theme.Theme
+
+
+{-| Configuration for one series in a multi-series chart. -}
+type alias SeriesConfig d =
+    { x : d -> Float
+    , y : d -> Float
+    , label : String
+    , color : Theme.Color
+    }
+
+
+{-| Create a SeriesConfig for use with `lines`. -}
+seriesLine : { x : d -> Float, y : d -> Float, label : String, color : Theme.Color } -> SeriesConfig d
+seriesLine cfg =
+    cfg
+
+
+{-| Create a SeriesConfig for use with multi-series area charts. -}
+seriesArea : { x : d -> Float, y : d -> Float, label : String, color : Theme.Color } -> SeriesConfig d
+seriesArea cfg =
+    cfg
+
+
+{-| Create a single-series line chart.
+
+Automatically derives scales, renders axes, grid, legend, and accessibility elements
+based on the provided options.
+-}
+line : Config -> { data : List d, x : d -> Float, y : d -> Float, label : String } -> List Option -> Html msg
+line cfg series options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        padding =
+            opts.padding
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        area_ =
+            AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = padding }
+    in
+    case series.data of
+        [] ->
+            renderEmptyChart chartCfg area_ theme "No data available"
+
+        _ ->
+            let
+                scales =
+                    AutoScale.autoLinearScales
+                        { data = series.data, x = series.x, y = series.y
+                        , area = area_, includeZero = opts.includeZero }
+
+                interp =
+                    if opts.smooth then Path.MonotoneX else Path.Linear
+
+                lineSeries =
+                    { data = series.data
+                    , x = series.x
+                    , y = series.y
+                    , color = Theme.colorAt 0 theme.colors
+                    , width = 2
+                    , label = series.label
+                    , interpolation = interp
+                    , showDots = opts.showDots
+                    , dotRadius = 3
+                    , dashed = []
+                    }
+
+                children =
+                    buildChildren cfg opts area_ theme
+                        (Just scales.xScale) (Just scales.yScale) Nothing
+                        [ Line.renderLine lineSeries area_ scales.xScale scales.yScale ]
+                        [ { label = series.label, color = Theme.colorAt 0 theme.colors } ]
+            in
+            Chart.chart chartCfg children
+
+
+{-| Create a multi-series line chart from a list of series configurations and shared data. -}
+lines : Config -> List (SeriesConfig d) -> List d -> List Option -> Html msg
+lines cfg seriesDefs data options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        padding =
+            opts.padding
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        area_ =
+            AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = padding }
+    in
+    case data of
+        [] ->
+            renderEmptyChart chartCfg area_ theme "No data available"
+
+        _ ->
+            let
+                allXValues =
+                    List.concatMap (\s -> List.map s.x data) seriesDefs
+
+                allYValues =
+                    List.concatMap (\s -> List.map s.y data) seriesDefs
+
+                xScale =
+                    AutoScale.extractContinuous
+                        (Scale.linearAuto allXValues area_.x (area_.x + area_.width) False)
+
+                yScale =
+                    AutoScale.extractContinuous
+                        (Scale.linearAuto allYValues (area_.y + area_.height) area_.y opts.includeZero)
+
+                interp =
+                    if opts.smooth then Path.MonotoneX else Path.Linear
+
+                seriesElements =
+                    List.indexedMap (renderLineSeries data area_ xScale yScale interp theme opts.showDots) seriesDefs
+
+                legendItems =
+                    List.indexedMap (\i s -> { label = s.label, color = s.color }) seriesDefs
+
+                children =
+                    buildChildren cfg opts area_ theme
+                        (Just xScale) (Just yScale) Nothing
+                        seriesElements legendItems
+            in
+            Chart.chart chartCfg children
+
+
+{-| Create a single-series bar chart with categorical X axis. -}
+bar : Config -> { data : List d, category : d -> String, value : d -> Float, label : String } -> List Option -> Html msg
+bar cfg series options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        padding =
+            opts.padding
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        area_ =
+            AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = padding }
+    in
+    case series.data of
+        [] ->
+            renderEmptyChart chartCfg area_ theme "No data available"
+
+        _ ->
+            let
+                categories =
+                    List.map series.category series.data
+
+                bandScale =
+                    AutoScale.autoBandScale { categories = categories, area = area_ }
+
+                values =
+                    List.map series.value series.data
+
+                yScale =
+                    AutoScale.extractContinuous
+                        (Scale.linearAuto values (area_.y + area_.height) area_.y True)
+
+                barColor =
+                    Theme.colorAt 0 theme.colors
+
+                barSeries =
+                    { data = series.data
+                    , category = series.category
+                    , bars =
+                        [ { value = series.value
+                          , color = barColor
+                          , label = series.label
+                          , cornerRadius = 2
+                          }
+                        ]
+                    , orientation = Bar.Vertical
+                    , stacking = Bar.Grouped
+                    , spacing = 0.1
+                    }
+
+                children =
+                    buildChildren cfg opts area_ theme
+                        Nothing (Just yScale) (Just bandScale)
+                        [ Bar.renderBars barSeries area_ bandScale yScale ]
+                        [ { label = series.label, color = barColor } ]
+            in
+            Chart.chart chartCfg children
+
+
+{-| Create a multi-series bar chart with multiple bar definitions per category. -}
+bars : Config -> List { value : d -> Float, color : Theme.Color, label : String } -> { data : List d, category : d -> String } -> List Option -> Html msg
+bars cfg barDefs series options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        padding =
+            opts.padding
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        area_ =
+            AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = padding }
+    in
+    case series.data of
+        [] ->
+            renderEmptyChart chartCfg area_ theme "No data available"
+
+        _ ->
+            let
+                categories =
+                    List.map series.category series.data
+
+                bandScale =
+                    AutoScale.autoBandScale { categories = categories, area = area_ }
+
+                allValues =
+                    List.concatMap (\bd -> List.map bd.value series.data) barDefs
+
+                yScale =
+                    AutoScale.extractContinuous
+                        (Scale.linearAuto allValues (area_.y + area_.height) area_.y True)
+
+                fullBarDefs =
+                    List.map (\bd -> { value = bd.value, color = bd.color, label = bd.label, cornerRadius = 2 }) barDefs
+
+                barSeries =
+                    { data = series.data
+                    , category = series.category
+                    , bars = fullBarDefs
+                    , orientation = Bar.Vertical
+                    , stacking = Bar.Grouped
+                    , spacing = 0.1
+                    }
+
+                legendItems =
+                    List.map (\bd -> { label = bd.label, color = bd.color }) barDefs
+
+                children =
+                    buildChildren cfg opts area_ theme
+                        Nothing (Just yScale) (Just bandScale)
+                        [ Bar.renderBars barSeries area_ bandScale yScale ]
+                        legendItems
+            in
+            Chart.chart chartCfg children
+
+
+{-| Create a single-series area chart with filled region under the line. -}
+area : Config -> { data : List d, x : d -> Float, y : d -> Float, label : String } -> List Option -> Html msg
+area cfg series options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        padding =
+            opts.padding
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        area_ =
+            AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = padding }
+    in
+    case series.data of
+        [] ->
+            renderEmptyChart chartCfg area_ theme "No data available"
+
+        _ ->
+            let
+                scales =
+                    AutoScale.autoLinearScales
+                        { data = series.data, x = series.x, y = series.y
+                        , area = area_, includeZero = opts.includeZero }
+
+                interp =
+                    if opts.smooth then Path.MonotoneX else Path.Linear
+
+                areaColor =
+                    Theme.colorAt 0 theme.colors
+
+                areaSeries =
+                    { data = series.data
+                    , x = series.x
+                    , y = series.y
+                    , color = areaColor
+                    , opacity = 0.3
+                    , label = series.label
+                    , interpolation = interp
+                    , showLine = True
+                    , lineWidth = 2
+                    }
+
+                children =
+                    buildChildren cfg opts area_ theme
+                        (Just scales.xScale) (Just scales.yScale) Nothing
+                        [ Area.renderArea areaSeries area_ scales.xScale scales.yScale ]
+                        [ { label = series.label, color = areaColor } ]
+            in
+            Chart.chart chartCfg children
+
+
+{-| Create a scatter plot. -}
+scatter : Config -> { data : List d, x : d -> Float, y : d -> Float, label : String } -> List Option -> Html msg
+scatter cfg series options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        padding =
+            opts.padding
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        area_ =
+            AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = padding }
+    in
+    case series.data of
+        [] ->
+            renderEmptyChart chartCfg area_ theme "No data available"
+
+        _ ->
+            let
+                scales =
+                    AutoScale.autoLinearScales
+                        { data = series.data, x = series.x, y = series.y
+                        , area = area_, includeZero = opts.includeZero }
+
+                scatterColor =
+                    Theme.colorAt 0 theme.colors
+
+                scatterSeries =
+                    { data = series.data
+                    , x = series.x
+                    , y = series.y
+                    , size = 5
+                    , color = scatterColor
+                    , shape = Scatter.Circle
+                    , label = series.label
+                    }
+
+                children =
+                    buildChildren cfg opts area_ theme
+                        (Just scales.xScale) (Just scales.yScale) Nothing
+                        [ Scatter.renderScatter scatterSeries area_ scales.xScale scales.yScale ]
+                        [ { label = series.label, color = scatterColor } ]
+            in
+            Chart.chart chartCfg children
+
+
+{-| Create a pie chart. Pie charts ignore most axis-related options.
+
+Set a Title option to add an accessible title. The pie is centered within the chart area.
+-}
+pie : Config -> { data : List d, value : d -> Float, label : d -> String } -> List Option -> Html msg
+pie cfg series options =
+    let
+        opts =
+            parseOptions options
+
+        theme =
+            opts.theme
+
+        chartCfg =
+            toChartConfig cfg opts
+
+        cx =
+            cfg.width / 2
+
+        cy =
+            cfg.height / 2
+
+        radius =
+            min cx cy * 0.8
+
+        colorFn idx =
+            Theme.colorAt idx theme.colors
+
+        pieCfg =
+            { data = List.filter (\d -> series.value d > 0) series.data
+            , value = series.value
+            , label = series.label
+            , colorFn = colorFn
+            , innerRadius = 0
+            , outerRadius = radius
+            , padAngle = 0.02
+            , startAngle = 0
+            }
+
+        titleEl =
+            case opts.title of
+                "" ->
+                    Svg.g [] []
+
+                t ->
+                    Accessibility.chartLabel t
+
+        legendItems =
+            List.indexedMap
+                (\i d -> { label = series.label d, color = colorFn i })
+                pieCfg.data
+
+        legendEl =
+            if opts.showLegend then
+                let
+                    area_ =
+                        AutoScale.autoPlotArea { width = cfg.width, height = cfg.height, padding = opts.padding }
+                in
+                Legend.renderLegend Legend.defaultConfig area_ legendItems
+            else
+                Svg.g [] []
+
+        children =
+            [ titleEl
+            , Pie.renderPie pieCfg cx cy
+            , legendEl
+            ]
+    in
+    Chart.chart chartCfg children
+
+
+
+-- INTERNALS
+
+
+type alias ParsedOptions =
+    { showGrid : Bool
+    , showLegend : Bool
+    , showDots : Bool
+    , smooth : Bool
+    , xLabel : String
+    , yLabel : String
+    , title : String
+    , includeZero : Bool
+    , noAxis : Bool
+    , responsive : Bool
+    , padding : Chart.Padding
+    , theme : Theme.Theme
+    }
+
+
+defaultParsedOptions : ParsedOptions
+defaultParsedOptions =
+    { showGrid = False
+    , showLegend = False
+    , showDots = False
+    , smooth = False
+    , xLabel = ""
+    , yLabel = ""
+    , title = ""
+    , includeZero = False
+    , noAxis = False
+    , responsive = False
+    , padding = Theme.defaultPadding
+    , theme = Theme.light
+    }
+
+
+parseOptions : List Option -> ParsedOptions
+parseOptions options =
+    List.foldl applyOption defaultParsedOptions options
+
+
+applyOption : Option -> ParsedOptions -> ParsedOptions
+applyOption opt acc =
+    case opt of
+        ShowGrid ->
+            { acc | showGrid = True }
+
+        ShowLegend ->
+            { acc | showLegend = True }
+
+        ShowDots ->
+            { acc | showDots = True }
+
+        Smooth ->
+            { acc | smooth = True }
+
+        XLabel s ->
+            { acc | xLabel = s }
+
+        YLabel s ->
+            { acc | yLabel = s }
+
+        Title s ->
+            { acc | title = s }
+
+        IncludeZero ->
+            { acc | includeZero = True }
+
+        NoAxis ->
+            { acc | noAxis = True }
+
+        Responsive ->
+            { acc | responsive = True }
+
+        WithPadding p ->
+            { acc | padding = p }
+
+        WithTheme t ->
+            { acc | theme = t }
+
+
+toChartConfig : Config -> ParsedOptions -> Chart.ChartConfig
+toChartConfig cfg opts =
+    { width = cfg.width
+    , height = cfg.height
+    , padding = opts.padding
+    , theme = opts.theme
+    , responsive = opts.responsive
+    , chartId = cfg.chartId
+    }
+
+
+renderEmptyChart : Chart.ChartConfig -> Coord.PlotArea -> Theme.Theme -> String -> Html msg
+renderEmptyChart chartCfg area_ theme message =
+    Chart.chart chartCfg
+        [ Svg.text_
+            [ SvgAttr.x (String.fromFloat (area_.x + area_.width / 2))
+            , SvgAttr.y (String.fromFloat (area_.y + area_.height / 2))
+            , SvgAttr.textAnchor "middle"
+            , SvgAttr.fill (Theme.toCssString theme.axisStyle.labelColor)
+            , SvgAttr.fontSize (String.fromFloat theme.font.labelSize)
+            ]
+            [ Svg.text message ]
+        ]
+
+
+buildChildren :
+    Config -> ParsedOptions -> Coord.PlotArea -> Theme.Theme
+    -> Maybe Scale.ContinuousScale -> Maybe Scale.ContinuousScale -> Maybe Scale.BandScale
+    -> List (Svg msg) -> List Legend.LegendItem
+    -> List (Svg msg)
+buildChildren cfg opts area_ theme maybeXScale maybeYScale maybeBandScale seriesElements legendItems =
+    let
+        titleEl =
+            case opts.title of
+                "" ->
+                    Svg.g [] []
+
+                t ->
+                    Accessibility.chartLabel t
+
+        clipDefs =
+            Svg.defs []
+                [ Svg.node "clipPath"
+                    [ SvgAttr.id ("chart-clip-" ++ cfg.chartId) ]
+                    [ Svg.rect
+                        [ SvgAttr.x (String.fromFloat area_.x)
+                        , SvgAttr.y (String.fromFloat area_.y)
+                        , SvgAttr.width (String.fromFloat area_.width)
+                        , SvgAttr.height (String.fromFloat area_.height)
+                        ]
+                        []
+                    ]
+                ]
+
+        gridEl =
+            if opts.showGrid then
+                buildGrid opts area_ theme maybeXScale maybeYScale
+            else
+                Svg.g [] []
+
+        axesEl =
+            if opts.noAxis then
+                Svg.g [] []
+            else
+                buildAxes opts area_ theme maybeXScale maybeYScale maybeBandScale
+
+        clippedSeries =
+            Svg.g
+                [ SvgAttr.attribute "clip-path" ("url(#chart-clip-" ++ cfg.chartId ++ ")") ]
+                seriesElements
+
+        legendEl =
+            if opts.showLegend then
+                Legend.renderLegend Legend.defaultConfig area_ legendItems
+            else
+                Svg.g [] []
+    in
+    [ titleEl, clipDefs, gridEl, axesEl, clippedSeries, legendEl ]
+
+
+buildGrid : ParsedOptions -> Coord.PlotArea -> Theme.Theme -> Maybe Scale.ContinuousScale -> Maybe Scale.ContinuousScale -> Svg msg
+buildGrid opts area_ theme maybeXScale maybeYScale =
+    let
+        gridCfg =
+            Axis.defaultGridConfig theme
+
+        xGrid =
+            case maybeXScale of
+                Just xs ->
+                    Axis.renderYGrid gridCfg area_ xs 8
+
+                Nothing ->
+                    Svg.g [] []
+
+        yGrid =
+            case maybeYScale of
+                Just ys ->
+                    Axis.renderXGrid gridCfg area_ ys 8
+
+                Nothing ->
+                    Svg.g [] []
+    in
+    Svg.g [] [ xGrid, yGrid ]
+
+
+buildAxes : ParsedOptions -> Coord.PlotArea -> Theme.Theme -> Maybe Scale.ContinuousScale -> Maybe Scale.ContinuousScale -> Maybe Scale.BandScale -> Svg msg
+buildAxes opts area_ theme maybeXScale maybeYScale maybeBandScale =
+    let
+        xAxisCfg =
+            { position = Axis.Bottom
+            , tickCount = 8
+            , tickFormat = Format.smartFormat
+            , label = opts.xLabel
+            , lineColor = theme.axisStyle.lineColor
+            , lineWidth = theme.axisStyle.lineWidth
+            , tickColor = theme.axisStyle.tickColor
+            , tickLength = theme.axisStyle.tickLength
+            , labelColor = theme.axisStyle.labelColor
+            , labelSize = theme.font.tickSize
+            }
+
+        yAxisCfg =
+            { position = Axis.Left
+            , tickCount = 8
+            , tickFormat = Format.smartFormat
+            , label = opts.yLabel
+            , lineColor = theme.axisStyle.lineColor
+            , lineWidth = theme.axisStyle.lineWidth
+            , tickColor = theme.axisStyle.tickColor
+            , tickLength = theme.axisStyle.tickLength
+            , labelColor = theme.axisStyle.labelColor
+            , labelSize = theme.font.tickSize
+            }
+
+        xAxisEl =
+            case maybeXScale of
+                Just xs ->
+                    Axis.renderXAxis xAxisCfg area_ xs
+
+                Nothing ->
+                    case maybeBandScale of
+                        Just _ ->
+                            renderBandXAxis xAxisCfg area_ theme maybeBandScale
+
+                        Nothing ->
+                            Svg.g [] []
+
+        yAxisEl =
+            case maybeYScale of
+                Just ys ->
+                    Axis.renderYAxis yAxisCfg area_ ys
+
+                Nothing ->
+                    Svg.g [] []
+    in
+    Svg.g [] [ xAxisEl, yAxisEl ]
+
+
+renderBandXAxis : Axis.AxisConfig -> Coord.PlotArea -> Theme.Theme -> Maybe Scale.BandScale -> Svg msg
+renderBandXAxis cfg area_ theme maybeBandScale =
+    case maybeBandScale of
+        Nothing ->
+            Svg.g [] []
+
+        Just bs ->
+            let
+                yPos =
+                    area_.y + area_.height
+
+                axisLine =
+                    Svg.line
+                        [ SvgAttr.x1 (String.fromFloat area_.x)
+                        , SvgAttr.y1 (String.fromFloat yPos)
+                        , SvgAttr.x2 (String.fromFloat (area_.x + area_.width))
+                        , SvgAttr.y2 (String.fromFloat yPos)
+                        , SvgAttr.stroke (Theme.toCssString cfg.lineColor)
+                        , SvgAttr.strokeWidth (String.fromFloat cfg.lineWidth)
+                        ]
+                        []
+
+                bw =
+                    Scale.bandwidth bs
+
+                tickElements =
+                    List.map (renderBandTick cfg yPos bs bw) (Scale.bandTicks bs)
+
+                labelElement =
+                    if cfg.label == "" then
+                        Svg.g [] []
+                    else
+                        Svg.text_
+                            [ SvgAttr.x (String.fromFloat (area_.x + area_.width / 2))
+                            , SvgAttr.y (String.fromFloat (yPos + cfg.tickLength + cfg.labelSize + 18))
+                            , SvgAttr.textAnchor "middle"
+                            , SvgAttr.fill (Theme.toCssString cfg.labelColor)
+                            , SvgAttr.fontSize (String.fromFloat (cfg.labelSize + 2))
+                            ]
+                            [ Svg.text cfg.label ]
+            in
+            Svg.g [] (axisLine :: labelElement :: tickElements)
+
+
+renderBandTick : Axis.AxisConfig -> Float -> Scale.BandScale -> Float -> String -> Svg msg
+renderBandTick cfg yPos bs bw category =
+    let
+        xPos =
+            Scale.applyBand bs category + bw / 2
+    in
+    Svg.g []
+        [ Svg.line
+            [ SvgAttr.x1 (String.fromFloat xPos)
+            , SvgAttr.y1 (String.fromFloat yPos)
+            , SvgAttr.x2 (String.fromFloat xPos)
+            , SvgAttr.y2 (String.fromFloat (yPos + cfg.tickLength))
+            , SvgAttr.stroke (Theme.toCssString cfg.tickColor)
+            , SvgAttr.strokeWidth (String.fromFloat cfg.lineWidth)
+            ]
+            []
+        , Svg.text_
+            [ SvgAttr.x (String.fromFloat xPos)
+            , SvgAttr.y (String.fromFloat (yPos + cfg.tickLength + cfg.labelSize + 2))
+            , SvgAttr.textAnchor "middle"
+            , SvgAttr.fill (Theme.toCssString cfg.labelColor)
+            , SvgAttr.fontSize (String.fromFloat cfg.labelSize)
+            ]
+            [ Svg.text category ]
+        ]
+
+
+renderLineSeries : List d -> Coord.PlotArea -> Scale.ContinuousScale -> Scale.ContinuousScale -> Path.Interpolation -> Theme.Theme -> Bool -> Int -> SeriesConfig d -> Svg msg
+renderLineSeries data area_ xScale yScale interp theme showDots idx seriesCfg =
+    let
+        lineSeries =
+            { data = data
+            , x = seriesCfg.x
+            , y = seriesCfg.y
+            , color = seriesCfg.color
+            , width = 2
+            , label = seriesCfg.label
+            , interpolation = interp
+            , showDots = showDots
+            , dotRadius = 3
+            , dashed = []
+            }
+    in
+    Line.renderLine lineSeries area_ xScale yScale

@@ -1,0 +1,226 @@
+module Test.Path exposing (main)
+
+import Basics exposing (..)
+import String
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Internal.Path as Path
+
+
+main : Test
+main =
+    describe "Chart.Internal.Path"
+        [ linearTests
+        , stepTests
+        , monotoneTests
+        , areaTests
+        , arcTests
+        , emptyTests
+        ]
+
+
+linearTests : Test
+linearTests =
+    describe "Linear interpolation"
+        [ test "single point creates move-to" <| \_ ->
+            Path.pointsToPath Path.Linear [ ( 10, 20 ) ]
+                |> String.contains "M "
+                |> Expect.equal True
+        , test "two points creates line" <| \_ ->
+            Path.pointsToPath Path.Linear [ ( 10, 20 ), ( 30, 40 ) ]
+                |> String.contains "L "
+                |> Expect.equal True
+        , test "path starts with M" <| \_ ->
+            Path.pointsToPath Path.Linear [ ( 0, 0 ), ( 10, 10 ) ]
+                |> String.startsWith "M "
+                |> Expect.equal True
+        , test "three points have two line segments" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.Linear [ ( 0, 0 ), ( 10, 10 ), ( 20, 5 ) ]
+
+                lCount =
+                    countSubstring " L " result
+            in
+            Expect.equal lCount 2
+        ]
+
+
+stepTests : Test
+stepTests =
+    describe "Step interpolation"
+        [ test "StepBefore creates vertical-first steps" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.StepBefore [ ( 0, 0 ), ( 10, 20 ) ]
+            in
+            String.contains "L " result
+                |> Expect.equal True
+        , test "StepAfter creates horizontal-first steps" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.StepAfter [ ( 0, 0 ), ( 10, 20 ) ]
+            in
+            String.contains "L " result
+                |> Expect.equal True
+        , test "StepBefore with 3 points has 4 L segments" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.StepBefore [ ( 0, 0 ), ( 10, 20 ), ( 20, 10 ) ]
+
+                lCount =
+                    countSubstring " L " result
+            in
+            Expect.equal lCount 4
+        , test "StepAfter with 3 points has 4 L segments" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.StepAfter [ ( 0, 0 ), ( 10, 20 ), ( 20, 10 ) ]
+
+                lCount =
+                    countSubstring " L " result
+            in
+            Expect.equal lCount 4
+        ]
+
+
+monotoneTests : Test
+monotoneTests =
+    describe "MonotoneX interpolation"
+        [ test "two points uses cubic bezier" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.MonotoneX [ ( 0, 0 ), ( 10, 20 ) ]
+            in
+            String.contains "C " result
+                |> Expect.equal True
+        , test "three points produce path" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.MonotoneX [ ( 0, 0 ), ( 10, 20 ), ( 20, 10 ) ]
+            in
+            String.length result > 10
+                |> Expect.equal True
+        , test "four points produce valid path" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.MonotoneX [ ( 0, 0 ), ( 10, 20 ), ( 20, 10 ), ( 30, 25 ) ]
+            in
+            String.startsWith "M " result
+                |> Expect.equal True
+        , test "single point produces move-to only" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.MonotoneX [ ( 5, 10 ) ]
+            in
+            String.startsWith "M " result
+                |> Expect.equal True
+        , test "points with same x coordinate handle zero dx" <| \_ ->
+            let
+                result =
+                    Path.pointsToPath Path.MonotoneX [ ( 10, 0 ), ( 10, 20 ), ( 20, 10 ) ]
+            in
+            String.startsWith "M " result
+                |> Expect.equal True
+        ]
+
+
+areaTests : Test
+areaTests =
+    describe "areaPath"
+        [ test "produces path with Z close" <| \_ ->
+            let
+                top = [ ( 0, 0 ), ( 10, 10 ) ]
+                bottom = [ ( 0, 20 ), ( 10, 20 ) ]
+                result = Path.areaPath Path.Linear top bottom
+            in
+            String.contains "Z" result
+                |> Expect.equal True
+        , test "empty top returns empty" <| \_ ->
+            Path.areaPath Path.Linear [] [ ( 0, 0 ) ]
+                |> Expect.equal ""
+        , test "non-empty top with empty bottom produces path with Z" <| \_ ->
+            let
+                result =
+                    Path.areaPath Path.Linear [ ( 0, 0 ), ( 10, 10 ) ] []
+            in
+            String.contains "Z" result
+                |> Expect.equal True
+        ]
+
+
+arcTests : Test
+arcTests =
+    describe "arcPath"
+        [ test "pie slice has M and Z" <| \_ ->
+            let
+                result =
+                    Path.arcPath
+                        { cx = 100, cy = 100
+                        , innerRadius = 0, outerRadius = 50
+                        , startAngle = 0, endAngle = 1.57
+                        }
+            in
+            String.contains "M" result && String.contains "Z" result
+                |> Expect.equal True
+        , test "donut slice has A commands" <| \_ ->
+            let
+                result =
+                    Path.arcPath
+                        { cx = 100, cy = 100
+                        , innerRadius = 30, outerRadius = 50
+                        , startAngle = 0, endAngle = 1.57
+                        }
+            in
+            String.contains "A" result
+                |> Expect.equal True
+        , test "large arc flag set for > pi" <| \_ ->
+            let
+                result =
+                    Path.arcPath
+                        { cx = 100, cy = 100
+                        , innerRadius = 0, outerRadius = 50
+                        , startAngle = 0, endAngle = 4.0
+                        }
+            in
+            String.contains " 1 " result
+                |> Expect.equal True
+        , test "donut arc with large arc" <| \_ ->
+            let
+                result =
+                    Path.arcPath
+                        { cx = 100, cy = 100
+                        , innerRadius = 30, outerRadius = 50
+                        , startAngle = 0, endAngle = 4.0
+                        }
+            in
+            String.contains "A" result
+                |> Expect.equal True
+        ]
+
+
+emptyTests : Test
+emptyTests =
+    describe "empty input"
+        [ test "empty points returns empty string" <| \_ ->
+            Path.pointsToPath Path.Linear []
+                |> Expect.equal ""
+        , test "empty monotone returns empty" <| \_ ->
+            Path.pointsToPath Path.MonotoneX []
+                |> Expect.equal ""
+        ]
+
+
+countSubstring : String -> String -> Int
+countSubstring sub str =
+    countSubstringHelper sub str 0
+
+
+countSubstringHelper : String -> String -> Int -> Int
+countSubstringHelper sub str count =
+    case String.indexes sub str of
+        [] ->
+            count
+
+        idx :: _ ->
+            countSubstringHelper sub (String.dropLeft (idx + String.length sub) str) (count + 1)

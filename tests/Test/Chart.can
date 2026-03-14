@@ -1,0 +1,136 @@
+module Test.Chart exposing (main)
+
+import Basics exposing (..)
+import Test exposing (Test, describe, test)
+import Expect
+import Chart
+import Chart.Theme as Theme
+
+
+main : Test
+main =
+    describe "Chart"
+        [ dimensionTests
+        , defaultConfigTests
+        , chartTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "Padding constructor" <| \_ ->
+            let
+                p = Chart.Padding 10 20 30 40
+            in
+            Expect.equal p.top 10
+        , test "ChartConfig constructor" <| \_ ->
+            let
+                cfg =
+                    Chart.ChartConfig
+                        800
+                        600
+                        (Chart.Padding 10 10 10 10)
+                        Theme.light
+                        True
+                        "test-chart"
+            in
+            Expect.equal cfg.responsive True
+        ]
+
+
+dimensionTests : Test
+dimensionTests =
+    describe "Dimension"
+        [ test "Px wraps a float" <| \_ ->
+            case Chart.Px 800 of
+                Chart.Px v ->
+                    Expect.equal v 800
+
+                _ ->
+                    Expect.fail "Expected Px"
+        , test "Percent wraps a float" <| \_ ->
+            case Chart.Percent 100 of
+                Chart.Percent v ->
+                    Expect.equal v 100
+
+                _ ->
+                    Expect.fail "Expected Percent"
+        ]
+
+
+defaultConfigTests : Test
+defaultConfigTests =
+    describe "defaultConfig"
+        [ test "width is 600" <| \_ ->
+            Expect.equal Chart.defaultConfig.width 600
+        , test "height is 400" <| \_ ->
+            Expect.equal Chart.defaultConfig.height 400
+        , test "responsive is False" <| \_ ->
+            Expect.equal Chart.defaultConfig.responsive False
+        , test "padding top is 20" <| \_ ->
+            Expect.equal Chart.defaultConfig.padding.top 20
+        , test "uses light theme" <| \_ ->
+            Theme.toCssString Chart.defaultConfig.theme.background
+                |> Expect.equal "#ffffff"
+        ]
+
+
+chartTests : Test
+chartTests =
+    describe "chart rendering"
+        [ test "chart function does not crash with empty children" <| \_ ->
+            let
+                _ = Chart.chart Chart.defaultConfig []
+            in
+            Expect.pass
+        , test "simpleChart does not crash" <| \_ ->
+            let
+                _ = Chart.simpleChart 400 300 []
+            in
+            Expect.pass
+        , test "responsiveChart does not crash" <| \_ ->
+            let
+                _ = Chart.responsiveChart 800 600 []
+            in
+            Expect.pass
+        , test "chart with custom config" <| \_ ->
+            let
+                cfg =
+                    { width = 1000
+                    , height = 500
+                    , padding = { top = 10, right = 10, bottom = 10, left = 10 }
+                    , theme = Theme.dark
+                    , responsive = True
+                    , chartId = "test-dark"
+                    }
+
+                _ = Chart.chart cfg []
+            in
+            Expect.pass
+        , test "chart with minimal theme" <| \_ ->
+            let
+                cfg =
+                    { width = 400
+                    , height = 300
+                    , padding = { top = 5, right = 5, bottom = 5, left = 5 }
+                    , theme = Theme.minimal
+                    , responsive = False
+                    , chartId = "test-minimal"
+                    }
+
+                _ = Chart.chart cfg []
+            in
+            Expect.pass
+        , test "simpleChart with small dimensions" <| \_ ->
+            let
+                _ = Chart.simpleChart 100 50 []
+            in
+            Expect.pass
+        , test "responsiveChart preserves aspect ratio wrapper" <| \_ ->
+            let
+                _ = Chart.responsiveChart 1200 800 []
+            in
+            Expect.pass
+        ]

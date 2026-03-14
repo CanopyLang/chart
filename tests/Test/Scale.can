@@ -1,0 +1,312 @@
+module Test.Scale exposing (main)
+
+import Basics exposing (..)
+import List
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Scale as Scale
+
+
+main : Test
+main =
+    describe "Chart.Scale"
+        [ linearTests
+        , linearAutoTests
+        , logTests
+        , bandTests
+        , invertTests
+        , tickTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "ContinuousScale constructor" <| \_ ->
+            let
+                s = Scale.ContinuousScale 0 100 0 500
+            in
+            Expect.within (Expect.Absolute 0.01) s.domainMax 100
+        , test "BandScale constructor" <| \_ ->
+            let
+                s = Scale.BandScale [ "A", "B" ] 0 300 0.1 0.05
+            in
+            List.length s.domain
+                |> Expect.equal 2
+        , test "Resolved constructor" <| \_ ->
+            let
+                r =
+                    Scale.Resolved
+                        (Scale.Continuous (Scale.ContinuousScale 0 100 0 500))
+                        (Scale.Continuous (Scale.ContinuousScale 0 100 0 400))
+                        500
+                        400
+            in
+            Expect.within (Expect.Absolute 0.01) r.plotWidth 500
+        ]
+
+
+linearTests : Test
+linearTests =
+    describe "linear scale"
+        [ test "linear constructor creates Continuous scale" <| \_ ->
+            case Scale.linear 0 100 0 500 of
+                Scale.Continuous s ->
+                    Expect.within (Expect.Absolute 0.01) s.domainMin 0
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "apply maps domain min to range min" <| \_ ->
+            let
+                s = makeContinuous 0 100 0 500
+            in
+            Scale.apply s 0
+                |> Expect.within (Expect.Absolute 0.01) 0
+        , test "apply maps domain max to range max" <| \_ ->
+            let
+                s = makeContinuous 0 100 0 500
+            in
+            Scale.apply s 100
+                |> Expect.within (Expect.Absolute 0.01) 500
+        , test "apply maps midpoint" <| \_ ->
+            let
+                s = makeContinuous 0 100 0 500
+            in
+            Scale.apply s 50
+                |> Expect.within (Expect.Absolute 0.01) 250
+        , test "zero domain returns center" <| \_ ->
+            let
+                s = makeContinuous 50 50 0 500
+            in
+            Scale.apply s 50
+                |> Expect.within (Expect.Absolute 0.01) 250
+        , test "negative domain" <| \_ ->
+            let
+                s = makeContinuous -50 50 0 100
+            in
+            Scale.apply s 0
+                |> Expect.within (Expect.Absolute 0.01) 50
+        ]
+
+
+linearAutoTests : Test
+linearAutoTests =
+    describe "linearAuto"
+        [ test "includes zero when requested" <| \_ ->
+            case Scale.linearAuto [ 10, 20, 30 ] 0 500 True of
+                Scale.Continuous s ->
+                    Expect.true "domain min should be <= 0" (s.domainMin <= 0)
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "without zero, domain min based on data" <| \_ ->
+            case Scale.linearAuto [ 10, 20, 30 ] 0 500 False of
+                Scale.Continuous s ->
+                    Expect.true "domain min should be <= 10" (s.domainMin <= 10)
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "empty data defaults to 0" <| \_ ->
+            case Scale.linearAuto [] 0 500 False of
+                Scale.Continuous s ->
+                    Expect.within (Expect.Absolute 0.01) s.domainMin 0
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        ]
+
+
+logTests : Test
+logTests =
+    describe "logarithmic scale"
+        [ test "creates a continuous scale" <| \_ ->
+            case Scale.logarithmic 1 1000 0 300 10 of
+                Scale.Continuous _ ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "maps domain min to range min" <| \_ ->
+            case Scale.logarithmic 1 1000 0 300 10 of
+                Scale.Continuous s ->
+                    Scale.apply s s.domainMin
+                        |> Expect.within (Expect.Absolute 0.01) 0
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "handles zero domain min" <| \_ ->
+            case Scale.logarithmic 0 1000 0 300 10 of
+                Scale.Continuous s ->
+                    Expect.true "domainMin should be >= 0" (s.domainMin >= 0)
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "handles negative domain min" <| \_ ->
+            case Scale.logarithmic -5 1000 0 300 10 of
+                Scale.Continuous s ->
+                    Expect.true "domainMin should be >= 0" (s.domainMin >= 0)
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        , test "log scale with base 2" <| \_ ->
+            case Scale.logarithmic 1 256 0 400 2 of
+                Scale.Continuous s ->
+                    Expect.true "domain max should be 8" (s.domainMax > 7.9 && s.domainMax < 8.1)
+
+                _ ->
+                    Expect.fail "Expected Continuous"
+        ]
+
+
+bandTests : Test
+bandTests =
+    describe "band scale"
+        [ test "creates a band scale" <| \_ ->
+            case Scale.band [ "A", "B", "C" ] 0 300 0.1 0.05 of
+                Scale.Band _ ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "bandwidth is positive" <| \_ ->
+            case Scale.band [ "A", "B", "C" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    Expect.true "bandwidth > 0" (Scale.bandwidth s > 0)
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "applyBand first category near range start" <| \_ ->
+            case Scale.band [ "A", "B", "C" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    let
+                        pos = Scale.applyBand s "A"
+                    in
+                    Expect.true "first pos >= 0" (pos >= 0)
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "applyBand second category after first" <| \_ ->
+            case Scale.band [ "A", "B", "C" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    let
+                        posA = Scale.applyBand s "A"
+                        posB = Scale.applyBand s "B"
+                    in
+                    Expect.true "B > A" (posB > posA)
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "empty domain has 0 bandwidth" <| \_ ->
+            case Scale.band [] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    Expect.within (Expect.Absolute 0.01) (Scale.bandwidth s) 0
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "bandTicks returns all categories" <| \_ ->
+            case Scale.band [ "X", "Y", "Z" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    Scale.bandTicks s
+                        |> List.length
+                        |> Expect.equal 3
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "applyBand third category after second" <| \_ ->
+            case Scale.band [ "A", "B", "C" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    let
+                        posB = Scale.applyBand s "B"
+                        posC = Scale.applyBand s "C"
+                    in
+                    Expect.true "C > B" (posC > posB)
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "applyBand unknown category returns position at index 0" <| \_ ->
+            case Scale.band [ "A", "B" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    let
+                        pos = Scale.applyBand s "Z"
+                    in
+                    Expect.true "position should be >= 0" (pos >= 0)
+
+                _ ->
+                    Expect.fail "Expected Band"
+        , test "single category bandwidth" <| \_ ->
+            case Scale.band [ "Only" ] 0 300 0.1 0.05 of
+                Scale.Band s ->
+                    Expect.true "bandwidth > 0" (Scale.bandwidth s > 0)
+
+                _ ->
+                    Expect.fail "Expected Band"
+        ]
+
+
+invertTests : Test
+invertTests =
+    describe "invert"
+        [ test "invert reverses apply" <| \_ ->
+            let
+                s = makeContinuous 0 100 0 500
+                value = 42.0
+                pixel = Scale.apply s value
+            in
+            Scale.invert s pixel
+                |> Expect.within (Expect.Absolute 0.01) value
+        , test "invert at range min returns domain min" <| \_ ->
+            let
+                s = makeContinuous 10 50 100 400
+            in
+            Scale.invert s 100
+                |> Expect.within (Expect.Absolute 0.01) 10
+        , test "invert with zero range returns domain min" <| \_ ->
+            let
+                s = makeContinuous 0 100 50 50
+            in
+            Scale.invert s 50
+                |> Expect.within (Expect.Absolute 0.01) 0
+        ]
+
+
+tickTests : Test
+tickTests =
+    describe "ticks"
+        [ test "ticks returns non-empty list" <| \_ ->
+            let
+                s = makeContinuous 0 100 0 500
+            in
+            Scale.ticks s 5
+                |> List.length
+                |> (\n -> Expect.true "should have ticks" (n > 0))
+        , test "tick values are within nice range" <| \_ ->
+            let
+                s = makeContinuous 0 100 0 500
+                ts = Scale.ticks s 5
+                firstTick = List.head ts
+            in
+            case firstTick of
+                Just v ->
+                    Expect.true "first tick <= 0" (v <= 0)
+
+                Nothing ->
+                    Expect.fail "Expected ticks"
+        , test "ticks with negative domain" <| \_ ->
+            let
+                s = makeContinuous -50 50 0 500
+                ts = Scale.ticks s 5
+            in
+            Expect.true "should have ticks" (List.length ts > 0)
+        , test "ticks with small domain" <| \_ ->
+            let
+                s = makeContinuous 0.001 0.01 0 500
+                ts = Scale.ticks s 5
+            in
+            Expect.true "should have ticks" (List.length ts > 0)
+        ]
+
+
+makeContinuous : Float -> Float -> Float -> Float -> Scale.ContinuousScale
+makeContinuous dMin dMax rMin rMax =
+    { domainMin = dMin, domainMax = dMax, rangeMin = rMin, rangeMax = rMax }

@@ -1,0 +1,235 @@
+module Test.Coordinate exposing (main)
+
+import Basics exposing (..)
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Internal.Coordinate"
+        [ plotAreaTests
+        , dataToSvgTests
+        , svgToDataTests
+        , clampTests
+        , lerpTests
+        , niceTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "PlotArea constructor" <| \_ ->
+            let
+                area = Coord.PlotArea 50 20 500 360 600 400
+            in
+            Expect.equal area.width 500
+        ]
+
+
+sampleArea : Coord.PlotArea
+sampleArea =
+    Coord.fromConfig
+        { chartWidth = 400
+        , chartHeight = 300
+        , padding = { top = 20, right = 20, bottom = 40, left = 50 }
+        }
+
+
+plotAreaTests : Test
+plotAreaTests =
+    describe "fromConfig"
+        [ test "x equals left padding" <| \_ ->
+            Expect.equal sampleArea.x 50
+        , test "y equals top padding" <| \_ ->
+            Expect.equal sampleArea.y 20
+        , test "width is total minus left and right" <| \_ ->
+            Expect.equal sampleArea.width 330
+        , test "height is total minus top and bottom" <| \_ ->
+            Expect.equal sampleArea.height 240
+        , test "totalWidth preserved" <| \_ ->
+            Expect.equal sampleArea.totalWidth 400
+        , test "totalHeight preserved" <| \_ ->
+            Expect.equal sampleArea.totalHeight 300
+        ]
+
+
+dataToSvgTests : Test
+dataToSvgTests =
+    describe "dataToSvg"
+        [ test "X: domain min maps to area left" <| \_ ->
+            Coord.dataToSvgX sampleArea 0 100 0
+                |> Expect.within (Expect.Absolute 0.01) 50
+        , test "X: domain max maps to area right" <| \_ ->
+            Coord.dataToSvgX sampleArea 0 100 100
+                |> Expect.within (Expect.Absolute 0.01) 380
+        , test "X: domain midpoint maps to center" <| \_ ->
+            Coord.dataToSvgX sampleArea 0 100 50
+                |> Expect.within (Expect.Absolute 0.01) 215
+        , test "Y: domain min maps to area bottom" <| \_ ->
+            Coord.dataToSvgY sampleArea 0 100 0
+                |> Expect.within (Expect.Absolute 0.01) 260
+        , test "Y: domain max maps to area top" <| \_ ->
+            Coord.dataToSvgY sampleArea 0 100 100
+                |> Expect.within (Expect.Absolute 0.01) 20
+        , test "Y: domain midpoint maps to vertical center" <| \_ ->
+            Coord.dataToSvgY sampleArea 0 100 50
+                |> Expect.within (Expect.Absolute 0.01) 140
+        , test "X: zero range returns center" <| \_ ->
+            Coord.dataToSvgX sampleArea 50 50 50
+                |> Expect.within (Expect.Absolute 0.01) (50 + 330 / 2)
+        , test "Y: zero range returns center" <| \_ ->
+            Coord.dataToSvgY sampleArea 50 50 50
+                |> Expect.within (Expect.Absolute 0.01) (20 + 240 / 2)
+        ]
+
+
+svgToDataTests : Test
+svgToDataTests =
+    describe "svgToData"
+        [ test "X: area left maps to domain min" <| \_ ->
+            Coord.svgToDataX sampleArea 0 100 50
+                |> Expect.within (Expect.Absolute 0.01) 0
+        , test "X: area right maps to domain max" <| \_ ->
+            Coord.svgToDataX sampleArea 0 100 380
+                |> Expect.within (Expect.Absolute 0.01) 100
+        , test "Y: area bottom maps to domain min" <| \_ ->
+            Coord.svgToDataY sampleArea 0 100 260
+                |> Expect.within (Expect.Absolute 0.01) 0
+        , test "Y: area top maps to domain max" <| \_ ->
+            Coord.svgToDataY sampleArea 0 100 20
+                |> Expect.within (Expect.Absolute 0.01) 100
+        , test "X: zero width returns domain min" <| \_ ->
+            let
+                zeroArea =
+                    { sampleArea | width = 0 }
+            in
+            Coord.svgToDataX zeroArea 0 100 50
+                |> Expect.within (Expect.Absolute 0.01) 0
+        , test "Y: zero height returns domain min" <| \_ ->
+            let
+                zeroArea =
+                    { sampleArea | height = 0 }
+            in
+            Coord.svgToDataY zeroArea 0 100 20
+                |> Expect.within (Expect.Absolute 0.01) 0
+        ]
+
+
+clampTests : Test
+clampTests =
+    describe "clamp"
+        [ test "value in range returns value" <| \_ ->
+            Coord.clamp 0 10 5
+                |> Expect.equal 5
+        , test "value below returns lo" <| \_ ->
+            Coord.clamp 0 10 -3
+                |> Expect.equal 0
+        , test "value above returns hi" <| \_ ->
+            Coord.clamp 0 10 15
+                |> Expect.equal 10
+        , test "value at lo returns lo" <| \_ ->
+            Coord.clamp 0 10 0
+                |> Expect.equal 0
+        , test "value at hi returns hi" <| \_ ->
+            Coord.clamp 0 10 10
+                |> Expect.equal 10
+        ]
+
+
+lerpTests : Test
+lerpTests =
+    describe "lerp"
+        [ test "t=0 returns a" <| \_ ->
+            Coord.lerp 10 20 0
+                |> Expect.equal 10
+        , test "t=1 returns b" <| \_ ->
+            Coord.lerp 10 20 1
+                |> Expect.equal 20
+        , test "t=0.5 returns midpoint" <| \_ ->
+            Coord.lerp 10 20 0.5
+                |> Expect.equal 15
+        ]
+
+
+niceTests : Test
+niceTests =
+    describe "niceNum and niceRange"
+        [ test "niceNum with rounding near 1" <| \_ ->
+            Coord.niceNum 1.2 True
+                |> Expect.within (Expect.Absolute 0.01) 1
+        , test "niceNum with rounding near 5" <| \_ ->
+            Coord.niceNum 4.5 True
+                |> Expect.within (Expect.Absolute 0.01) 5
+        , test "niceNum without rounding near 3" <| \_ ->
+            Coord.niceNum 3.0 False
+                |> Expect.within (Expect.Absolute 0.01) 5
+        , test "niceRange produces reasonable bounds" <| \_ ->
+            let
+                result =
+                    Coord.niceRange 3.7 97.2 8
+            in
+            Expect.true "min should be <= 3.7"
+                (result.min <= 3.7)
+        , test "niceRange max covers data" <| \_ ->
+            let
+                result =
+                    Coord.niceRange 3.7 97.2 8
+            in
+            Expect.true "max should be >= 97.2"
+                (result.max >= 97.2)
+        , test "niceRange step is positive" <| \_ ->
+            let
+                result =
+                    Coord.niceRange 0 100 5
+            in
+            Expect.true "step should be > 0"
+                (result.step > 0)
+        , test "niceRange with equal min and max" <| \_ ->
+            let
+                result =
+                    Coord.niceRange 50 50 5
+            in
+            Expect.true "step should be > 0 for equal inputs"
+                (result.step > 0)
+        , test "niceNum with rounding near 7 gives 10" <| \_ ->
+            Coord.niceNum 7.5 True
+                |> Expect.within (Expect.Absolute 0.01) 10
+        , test "niceNum with rounding near 2 gives 2" <| \_ ->
+            Coord.niceNum 2.5 True
+                |> Expect.within (Expect.Absolute 0.01) 2
+        , test "niceNum without rounding 1.5 gives 2" <| \_ ->
+            Coord.niceNum 1.5 False
+                |> Expect.within (Expect.Absolute 0.01) 2
+        , test "niceNum without rounding 0.8 gives 1" <| \_ ->
+            Coord.niceNum 0.8 False
+                |> Expect.within (Expect.Absolute 0.01) 1
+        , test "niceNum without rounding 7.0 gives 10" <| \_ ->
+            Coord.niceNum 7.0 False
+                |> Expect.within (Expect.Absolute 0.01) 10
+        , test "niceNum small range 0.003 with rounding" <| \_ ->
+            let
+                result =
+                    Coord.niceNum 0.003 True
+            in
+            Expect.true "result should be positive" (result > 0)
+        , test "niceRange with small values" <| \_ ->
+            let
+                result =
+                    Coord.niceRange 0.001 0.01 5
+            in
+            Expect.true "step should be positive for small values"
+                (result.step > 0)
+        , test "niceRange with negative range" <| \_ ->
+            let
+                result =
+                    Coord.niceRange -100 -10 5
+            in
+            Expect.true "min should be <= -100" (result.min <= -100)
+        , test "niceNum without rounding 1.0 gives 1 (fraction <= 1 branch)" <| \_ ->
+            Coord.niceNum 1.0 False
+                |> Expect.within (Expect.Absolute 0.01) 1
+        ]

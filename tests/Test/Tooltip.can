@@ -1,0 +1,238 @@
+module Test.Tooltip exposing (main)
+
+import Basics exposing (..)
+import String
+import Test exposing (Test, describe, test)
+import Expect
+import Chart.Tooltip as Tooltip
+import Chart.Theme as Theme
+import Chart.Internal.Coordinate as Coord
+
+
+main : Test
+main =
+    describe "Chart.Tooltip"
+        [ crosshairStyleTests
+        , defaultConfigTests
+        , renderCrosshairTests
+        , formatTooltipValueTests
+        , constructorTests
+        ]
+
+
+constructorTests : Test
+constructorTests =
+    describe "record constructors"
+        [ test "TooltipConfig constructor" <| \_ ->
+            let
+                cfg =
+                    Tooltip.TooltipConfig
+                        Tooltip.Both
+                        (Theme.Hex "#000")
+                        2.0
+                        5.0
+                        -5.0
+            in
+            Expect.within (Expect.Absolute 0.01) cfg.crosshairWidth 2.0
+        ]
+
+
+testArea : Coord.PlotArea
+testArea =
+    { x = 50
+    , y = 20
+    , width = 500
+    , height = 360
+    , totalWidth = 600
+    , totalHeight = 400
+    }
+
+
+crosshairStyleTests : Test
+crosshairStyleTests =
+    describe "CrosshairStyle"
+        [ test "VerticalLine is valid" <| \_ ->
+            case Tooltip.VerticalLine of
+                Tooltip.VerticalLine ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected VerticalLine"
+        , test "HorizontalLine is valid" <| \_ ->
+            case Tooltip.HorizontalLine of
+                Tooltip.HorizontalLine ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected HorizontalLine"
+        , test "Both is valid" <| \_ ->
+            case Tooltip.Both of
+                Tooltip.Both ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected Both"
+        , test "NoCrosshair is valid" <| \_ ->
+            case Tooltip.NoCrosshair of
+                Tooltip.NoCrosshair ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected NoCrosshair"
+        ]
+
+
+defaultConfigTests : Test
+defaultConfigTests =
+    describe "defaultConfig"
+        [ test "default crosshair is VerticalLine" <| \_ ->
+            case Tooltip.defaultConfig.crosshair of
+                Tooltip.VerticalLine ->
+                    Expect.pass
+
+                _ ->
+                    Expect.fail "Expected VerticalLine"
+        , test "default crosshairColor is grey" <| \_ ->
+            Theme.toCssString Tooltip.defaultConfig.crosshairColor
+                |> Expect.equal "#999999"
+        , test "default crosshairWidth is 1" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Tooltip.defaultConfig.crosshairWidth 1
+        , test "default offsetX is 10" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Tooltip.defaultConfig.offsetX 10
+        , test "default offsetY is -10" <| \_ ->
+            Expect.within (Expect.Absolute 0.01) Tooltip.defaultConfig.offsetY -10
+        ]
+
+
+renderCrosshairTests : Test
+renderCrosshairTests =
+    describe "renderCrosshair"
+        [ test "does not crash with VerticalLine" <| \_ ->
+            let
+                _ =
+                    Tooltip.renderCrosshair Tooltip.defaultConfig testArea 200 150
+            in
+            Expect.pass
+        , test "does not crash with HorizontalLine" <| \_ ->
+            let
+                base =
+                    Tooltip.defaultConfig
+
+                cfg =
+                    { base | crosshair = Tooltip.HorizontalLine }
+
+                _ =
+                    Tooltip.renderCrosshair cfg testArea 200 150
+            in
+            Expect.pass
+        , test "does not crash with Both" <| \_ ->
+            let
+                base =
+                    Tooltip.defaultConfig
+
+                cfg =
+                    { base | crosshair = Tooltip.Both }
+
+                _ =
+                    Tooltip.renderCrosshair cfg testArea 200 150
+            in
+            Expect.pass
+        , test "does not crash with NoCrosshair" <| \_ ->
+            let
+                base =
+                    Tooltip.defaultConfig
+
+                cfg =
+                    { base | crosshair = Tooltip.NoCrosshair }
+
+                _ =
+                    Tooltip.renderCrosshair cfg testArea 200 150
+            in
+            Expect.pass
+        , test "does not crash at plot area origin" <| \_ ->
+            let
+                _ =
+                    Tooltip.renderCrosshair Tooltip.defaultConfig testArea testArea.x testArea.y
+            in
+            Expect.pass
+        , test "does not crash at plot area far corner" <| \_ ->
+            let
+                _ =
+                    Tooltip.renderCrosshair Tooltip.defaultConfig testArea
+                        (testArea.x + testArea.width)
+                        (testArea.y + testArea.height)
+            in
+            Expect.pass
+        , test "does not crash outside plot area" <| \_ ->
+            let
+                _ =
+                    Tooltip.renderCrosshair Tooltip.defaultConfig testArea 0 0
+            in
+            Expect.pass
+        , test "does not crash with custom crosshair color" <| \_ ->
+            let
+                base =
+                    Tooltip.defaultConfig
+
+                cfg =
+                    { base | crosshairColor = Theme.Rgb 255 0 0 }
+
+                _ =
+                    Tooltip.renderCrosshair cfg testArea 300 200
+            in
+            Expect.pass
+        , test "does not crash with large crosshair width" <| \_ ->
+            let
+                base =
+                    Tooltip.defaultConfig
+
+                cfg =
+                    { base | crosshairWidth = 5 }
+
+                _ =
+                    Tooltip.renderCrosshair cfg testArea 300 200
+            in
+            Expect.pass
+        , test "does not crash with negative coordinates" <| \_ ->
+            let
+                _ =
+                    Tooltip.renderCrosshair Tooltip.defaultConfig testArea -50 -30
+            in
+            Expect.pass
+        ]
+
+
+formatTooltipValueTests : Test
+formatTooltipValueTests =
+    describe "formatTooltipValue"
+        [ test "formats large value without decimals" <| \_ ->
+            Tooltip.formatTooltipValue 12345.0
+                |> Expect.equal "12345"
+        , test "formats medium value with 1 decimal" <| \_ ->
+            Tooltip.formatTooltipValue 42.3
+                |> Expect.equal "42.3"
+        , test "formats small value with 2 decimals" <| \_ ->
+            Tooltip.formatTooltipValue 0.42
+                |> Expect.equal "0.42"
+        , test "formats zero" <| \_ ->
+            Tooltip.formatTooltipValue 0.0
+                |> Expect.equal "0.00"
+        , test "formats negative large value" <| \_ ->
+            Tooltip.formatTooltipValue -5000.0
+                |> Expect.equal "-5000"
+        , test "formats exactly 1000 without decimals" <| \_ ->
+            Tooltip.formatTooltipValue 1000.0
+                |> Expect.equal "1000"
+        , test "formats 1.5 with 1 decimal" <| \_ ->
+            Tooltip.formatTooltipValue 1.5
+                |> Expect.equal "1.5"
+        , test "formats 0.01 with 2 decimals" <| \_ ->
+            Tooltip.formatTooltipValue 0.01
+                |> Expect.equal "0.01"
+        , test "formats negative small value" <| \_ ->
+            Tooltip.formatTooltipValue -0.5
+                |> Expect.equal "-0.50"
+        , test "formats negative medium value" <| \_ ->
+            Tooltip.formatTooltipValue -42.7
+                |> Expect.equal "-42.7"
+        ]
