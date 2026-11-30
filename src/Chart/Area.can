@@ -266,7 +266,7 @@ renderStackedAreasHelper remaining area xScale yScale cumulativeYValues acc =
                 element =
                     Svg.g [] [ fillElement, lineElement ]
             in
-            renderStackedAreasHelper rest area xScale yScale newCumulativeYValues (element :: acc)
+            renderStackedAreasHelper rest area xScale yScale [ newCumulativeYValues ] (element :: acc)
 
 
 addCumulativeValues : List (List Float) -> List Float -> List Float
